@@ -1,4 +1,6 @@
 const RAW_BASE = "https://raw.githubusercontent.com/magiafacil41-coder/minibio/main/public";
+const OVERLAY_VERSION = 12;
+
 const ASSET_ROUTES = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/index.html": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -23,6 +25,7 @@ const ASSET_ROUTES = {
   "/overlay/goal": { file: "overlay.html", type: "text/html; charset=utf-8" },
   "/overlay/counter": { file: "overlay.html", type: "text/html; charset=utf-8" },
   "/overlay/wheel": { file: "overlay.html", type: "text/html; charset=utf-8" },
+  "/overlay/poll": { file: "overlay.html", type: "text/html; charset=utf-8" },
 };
 
 const ALLOWED_EVENTS = new Set(["page_view", "link_click", "reaction"]);
@@ -34,13 +37,50 @@ const ALLOWED_BLOCK_TYPES = new Set([
 const ALLOWED_ANIMS = new Set(["pop", "bounce", "shake", "confetti"]);
 const ALLOWED_STYLES = new Set(["neon", "glass", "cyber", "minimal", "gaming", "gold"]);
 const ALLOWED_POLL_STYLES = new Set(["bars", "versus", "pills", "minimal"]);
+const ALLOWED_PRESET_SOUNDS = new Set([
+  "preset:chime", "preset:coin", "preset:victory", "preset:laser", "preset:pop", "preset:horn", "preset:none",
+]);
+
+const BASE_LAYOUT_ELEMENTS = {
+  alerts: { x: 50, y: 18, scale: 1, visible: true, label: "📢 Alerta Rápida" },
+  goal: { x: 50, y: 86, scale: 1, visible: true, label: "🎯 Meta" },
+  counter: { x: 80, y: 12, scale: 1, visible: true, label: "🔢 Contador" },
+  wheel: { x: 50, y: 50, scale: 1, visible: true, label: "🎡 Ruleta" },
+  poll: { x: 50, y: 68, scale: 1, visible: true, label: "📊 Encuesta" },
+};
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: JSON_HEADERS });
 const cleanStr = (v, m = 120) => (typeof v === "string" ? v.trim().slice(0, m) : "");
+
 const safeMediaUrl = (v) => {
   const s = cleanStr(v, 500);
+  if (ALLOWED_PRESET_SOUNDS.has(s)) return s;
   return /^https?:\/\//i.test(s) ? s : "";
 };
+
+async function resolveSoundUrl(rawUrl) {
+  const url = safeMediaUrl(rawUrl);
+  if (!url || url.startsWith("preset:")) return url;
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes("myinstants.com") && !u.pathname.toLowerCase().endsWith(".mp3")) {
+      const res = await fetch(url, {
+        headers: { "user-agent": "Mozilla/5.0 (compatible; MiniBioStudio/1.0)" },
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const og = html.match(/property=["']og:audio["']\s+content=["'](https?:\/\/[^"']+\.mp3)["']/i)
+          || html.match(/content=["'](https?:\/\/[^"']+\.mp3)["']\s+property=["']og:audio["']/i);
+        if (og && og[1]) return og[1];
+        const pre = html.match(/preloadAudioUrl\s*=\s*['"](\/media\/sounds\/[^'"]+\.mp3)['"]/i)
+          || html.match(/data-url=["'](\/media\/sounds\/[^"']+\.mp3)["']/i);
+        if (pre && pre[1]) return `https://www.myinstants.com${pre[1]}`;
+      }
+    }
+  } catch {}
+  return url;
+}
 
 function detectDevice(ua = "") {
   const s = ua.toLowerCase();
@@ -119,47 +159,6 @@ async function verifyStreamKey(req, env) {
   return timingSafeEq(provided, expected);
 }
 
-async function getStreamStateRow(env) {
-  await env.DB.prepare("INSERT OR IGNORE INTO stream_state (id) VALUES ('main')").run();
-  const row = await env.DB.prepare("SELECT * FROM stream_state WHERE id = 'main'").first();
-  let prizes = ["Saludo", "VIP", "Reto", "Cofre", "Gira otra vez"];
-  let layout = {};
-  let livePoll = { active: false, question: "¿Qué jugamos hoy?", style: "bars", options: [{ cmd: "!1", label: "Minecraft", votes: 0 }, { cmd: "!2", label: "Roblox", votes: 0 }] };
-  try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
-  try { layout = JSON.parse(row?.layout_json || "{}"); } catch {}
-  try {
-    const parsedPoll = JSON.parse(row?.live_poll_json || "{}");
-    if (parsedPoll && Array.isArray(parsedPoll.options) && parsedPoll.options.length) {
-      livePoll = {
-        active: Boolean(parsedPoll.active),
-        question: cleanStr(parsedPoll.question || "¿Qué jugamos hoy?", 80),
-        style: ALLOWED_POLL_STYLES.has(parsedPoll.style) ? parsedPoll.style : "bars",
-        options: parsedPoll.options.slice(0, 6).map((o, i) => ({
-          cmd: cleanStr(o.cmd || `!${i + 1}`, 16),
-          label: cleanStr(o.label || `Opción ${i + 1}`, 40),
-          votes: Math.max(0, Math.round(Number(o.votes || 0))),
-        })),
-      };
-    }
-  } catch {}
-  if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
-  return {
-    goal_title: row?.goal_title || "Meta de seguidores",
-    goal_current: Number(row?.goal_current || 0),
-    goal_target: Math.max(1, Number(row?.goal_target || 100)),
-    counter_title: row?.counter_title || "Victorias",
-    counter_value: Number(row?.counter_value || 0),
-    wheel_prizes: prizes,
-    wheel_spin_id: Number(row?.wheel_spin_id || 0),
-    wheel_last_prize: row?.wheel_last_prize || "",
-    layout,
-    live_poll: livePoll,
-    last_overlay_at: row?.last_overlay_at || "",
-    last_webhook_at: row?.last_webhook_at || "",
-    server_now: new Date().toISOString(),
-  };
-}
-
 async function getStreamActions(env) {
   const res = await env.DB.prepare("SELECT * FROM stream_actions ORDER BY created_at ASC").all();
   return (res.results || []).map((a) => ({
@@ -182,6 +181,93 @@ async function getStreamActions(env) {
   }));
 }
 
+function normalizeUnifiedLayout(rawLayout, actions) {
+  const res = typeof rawLayout?.res === "string" ? rawLayout.res : "1080x1920";
+  const incoming = (rawLayout && typeof rawLayout.elements === "object" && rawLayout.elements) || {};
+  const elements = {};
+
+  for (const [k, def] of Object.entries(BASE_LAYOUT_ELEMENTS)) {
+    const src = incoming[k] || {};
+    elements[k] = {
+      x: Math.max(5, Math.min(95, Number(src.x ?? def.x))),
+      y: Math.max(5, Math.min(95, Number(src.y ?? def.y))),
+      scale: Math.max(0.4, Math.min(2.2, Number(src.scale ?? def.scale))),
+      visible: src.visible !== false,
+      label: def.label,
+    };
+  }
+
+  actions.forEach((a, idx) => {
+    const src = incoming[a.id] || {};
+    const defaultY = Math.min(82, 30 + (idx % 5) * 11);
+    const defaultX = idx >= 5 ? 72 : 50;
+    elements[a.id] = {
+      x: Math.max(5, Math.min(95, Number(src.x ?? defaultX))),
+      y: Math.max(5, Math.min(95, Number(src.y ?? defaultY))),
+      scale: Math.max(0.4, Math.min(2.2, Number(src.scale ?? 1))),
+      visible: src.visible !== false,
+      label: `⚡ ${a.name}`,
+    };
+  });
+
+  return { res, elements };
+}
+
+async function getStreamStateRow(env, preloadedActions) {
+  await env.DB.prepare("INSERT OR IGNORE INTO stream_state (id) VALUES ('main')").run();
+  const [row, actions] = await Promise.all([
+    env.DB.prepare("SELECT * FROM stream_state WHERE id = 'main'").first(),
+    preloadedActions ? Promise.resolve(preloadedActions) : getStreamActions(env),
+  ]);
+  let prizes = ["Saludo", "VIP", "Reto", "Cofre", "Gira otra vez"];
+  let rawLayout = {};
+  let livePoll = {
+    active: false,
+    question: "¿Qué jugamos hoy?",
+    style: "bars",
+    options: [
+      { cmd: "!1", label: "Minecraft", votes: 0 },
+      { cmd: "!2", label: "Roblox", votes: 0 },
+    ],
+  };
+  try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
+  try { rawLayout = JSON.parse(row?.layout_json || "{}"); } catch {}
+  try {
+    const parsedPoll = JSON.parse(row?.live_poll_json || "{}");
+    if (parsedPoll && Array.isArray(parsedPoll.options) && parsedPoll.options.length) {
+      livePoll = {
+        active: Boolean(parsedPoll.active),
+        question: cleanStr(parsedPoll.question || "¿Qué jugamos hoy?", 80),
+        style: ALLOWED_POLL_STYLES.has(parsedPoll.style) ? parsedPoll.style : "bars",
+        options: parsedPoll.options.slice(0, 6).map((o, i) => ({
+          cmd: cleanStr(o.cmd || `!${i + 1}`, 16),
+          label: cleanStr(o.label || `Opción ${i + 1}`, 40),
+          votes: Math.max(0, Math.round(Number(o.votes || 0))),
+        })),
+      };
+    }
+  } catch {}
+  if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
+  const layout = normalizeUnifiedLayout(rawLayout, actions);
+
+  return {
+    overlay_version: OVERLAY_VERSION,
+    goal_title: row?.goal_title || "Meta de seguidores",
+    goal_current: Number(row?.goal_current || 0),
+    goal_target: Math.max(1, Number(row?.goal_target || 100)),
+    counter_title: row?.counter_title || "Victorias",
+    counter_value: Number(row?.counter_value || 0),
+    wheel_prizes: prizes,
+    wheel_spin_id: Number(row?.wheel_spin_id || 0),
+    wheel_last_prize: row?.wheel_last_prize || "",
+    layout,
+    live_poll: livePoll,
+    last_overlay_at: row?.last_overlay_at || "",
+    last_webhook_at: row?.last_webhook_at || "",
+    server_now: new Date().toISOString(),
+  };
+}
+
 async function getStreamEvents(env) {
   const res = await env.DB.prepare("SELECT * FROM stream_events ORDER BY created_at ASC").all();
   return (res.results || []).map((e) => {
@@ -202,7 +288,8 @@ async function executeAction(action, env, ctx = {}) {
   if (!action || !action.enabled) return null;
   const user = cleanStr(ctx.user || "Alguien", 40) || "Alguien";
   const gift = cleanStr(ctx.gift || "", 40);
-  const titleRaw = action.alert_title || `⚡ ${action.name}`;
+  const hasMedia = Boolean(action.video_url || action.image_url);
+  const titleRaw = action.alert_title || (hasMedia ? "" : `⚡ ${action.name}`);
   const msgRaw = action.alert_msg || "";
   const title = titleRaw.replaceAll("{user}", user).replaceAll("{gift}", gift);
   const message = msgRaw.replaceAll("{user}", user).replaceAll("{gift}", gift);
@@ -272,8 +359,15 @@ async function handleStreamApi(path, req, env) {
   if (!(await verifyStreamKey(req, env))) return json({ ok: false, error: "Unauthorized" }, 401);
 
   if (path === "/api/stream/state" && req.method === "GET") {
-    const [state, actions, events] = await Promise.all([getStreamStateRow(env), getStreamActions(env), getStreamEvents(env)]);
+    const [actions, events] = await Promise.all([getStreamActions(env), getStreamEvents(env)]);
+    const state = await getStreamStateRow(env, actions);
     return json({ ok: true, state, actions, events });
+  }
+
+  if (path === "/api/stream/resolve-audio" && req.method === "POST") {
+    const p = await readSafeJson(req, 2048); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const resolved = await resolveSoundUrl(p.data?.url || "");
+    return json({ ok: true, resolved });
   }
 
   if (path === "/api/stream/poll" && req.method === "GET") {
@@ -281,16 +375,22 @@ async function handleStreamApi(path, req, env) {
     await env.DB.prepare("UPDATE stream_state SET last_overlay_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
     const state = await getStreamStateRow(env);
     let alert = null;
+    let alerts = [];
     if (mode === "alerts" || mode === "all") {
-      const next = await env.DB.prepare("SELECT id, title, message, payload_json FROM stream_alerts WHERE shown = 0 ORDER BY id ASC LIMIT 1").first();
-      if (next) {
-        let payload = {};
-        try { payload = JSON.parse(next.payload_json || "{}"); } catch {}
-        alert = { id: next.id, title: next.title, message: next.message, payload };
-        await env.DB.prepare("UPDATE stream_alerts SET shown = 1 WHERE id = ?").bind(next.id).run();
+      const pending = await env.DB.prepare("SELECT id, title, message, payload_json FROM stream_alerts WHERE shown = 0 ORDER BY id ASC LIMIT 6").all();
+      const rows = pending.results || [];
+      if (rows.length) {
+        alerts = rows.map((r) => {
+          let payload = {};
+          try { payload = JSON.parse(r.payload_json || "{}"); } catch {}
+          return { id: r.id, title: r.title, message: r.message, payload };
+        });
+        alert = alerts[0];
+        const markStmts = rows.map((r) => env.DB.prepare("UPDATE stream_alerts SET shown = 1 WHERE id = ?").bind(r.id));
+        await env.DB.batch(markStmts);
       }
     }
-    return json({ ok: true, state, alert });
+    return json({ ok: true, overlay_version: OVERLAY_VERSION, state, alert, alerts });
   }
 
   if (path === "/api/stream/poll-config" && req.method === "POST") {
@@ -339,10 +439,12 @@ async function handleStreamApi(path, req, env) {
   }
 
   if (path === "/api/stream/layout" && req.method === "POST") {
-    const p = await readSafeJson(req, 8192); if (p.error) return json({ ok: false, error: p.error }, p.status);
-    const lj = JSON.stringify(p.data?.layout && typeof p.data.layout === "object" ? p.data.layout : {}).slice(0, 4096);
+    const p = await readSafeJson(req, 16384); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const actions = await getStreamActions(env);
+    const cleanLayout = normalizeUnifiedLayout(p.data?.layout || {}, actions);
+    const lj = JSON.stringify(cleanLayout).slice(0, 12288);
     await env.DB.prepare("UPDATE stream_state SET layout_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(lj).run();
-    return json({ ok: true, state: await getStreamStateRow(env) });
+    return json({ ok: true, state: await getStreamStateRow(env, actions) });
   }
 
   if (path === "/api/stream/goal" && req.method === "POST") {
@@ -371,7 +473,8 @@ async function handleStreamApi(path, req, env) {
     const anim = ALLOWED_ANIMS.has(p.data?.anim) ? p.data.anim : "pop";
     const style = ALLOWED_STYLES.has(p.data?.style) ? p.data.style : "neon";
     const duration = Math.max(1, Math.min(60, Number(p.data?.duration || 6)));
-    const payload = { title, message, anim, style, duration, screen: "Screen 1" };
+    const soundUrl = await resolveSoundUrl(p.data?.sound_url || "");
+    const payload = { title, message, anim, style, duration, sound_url: soundUrl, screen: "Screen 1" };
     await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('manual', ?, ?, 0, ?)").bind(title, message, JSON.stringify(payload)).run();
     return json({ ok: true });
   }
@@ -403,7 +506,7 @@ async function handleStreamApi(path, req, env) {
     const anim = ALLOWED_ANIMS.has(d.anim) ? d.anim : "pop";
     const style = ALLOWED_STYLES.has(d.style) ? d.style : "neon";
     const imageUrl = safeMediaUrl(d.image_url);
-    const soundUrl = safeMediaUrl(d.sound_url);
+    const soundUrl = await resolveSoundUrl(d.sound_url);
     const videoUrl = safeMediaUrl(d.video_url);
     const webhookUrl = safeMediaUrl(d.webhook_url);
     const alertTitle = cleanStr(d.alert_title, 80);
@@ -416,7 +519,11 @@ async function handleStreamApi(path, req, env) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(id, name, screen, duration, pointsDelta, counterDelta, anim, style, imageUrl, soundUrl, videoUrl, webhookUrl, alertTitle, alertMsg, spinWheel, enabled).run();
 
-    return json({ ok: true, id, actions: await getStreamActions(env) });
+    const actions = await getStreamActions(env);
+    const curState = await getStreamStateRow(env, actions);
+    await env.DB.prepare("UPDATE stream_state SET layout_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(curState.layout)).run();
+
+    return json({ ok: true, id, resolved_sound_url: soundUrl, actions, state: curState });
   }
 
   if (path === "/api/stream/actions/delete" && req.method === "POST") {
@@ -424,7 +531,10 @@ async function handleStreamApi(path, req, env) {
     const id = cleanStr(p.data?.id, 64);
     if (!id) return json({ ok: false, error: "id required" }, 400);
     await env.DB.prepare("DELETE FROM stream_actions WHERE id = ?").bind(id).run();
-    return json({ ok: true, actions: await getStreamActions(env) });
+    const actions = await getStreamActions(env);
+    const curState = await getStreamStateRow(env, actions);
+    await env.DB.prepare("UPDATE stream_state SET layout_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(curState.layout)).run();
+    return json({ ok: true, actions, state: curState });
   }
 
   if (path === "/api/stream/actions/test" && req.method === "POST") {
@@ -436,7 +546,7 @@ async function handleStreamApi(path, req, env) {
     if (!action) return json({ ok: false, error: "Action not found" }, 404);
     const forced = { ...action, enabled: 1 };
     const result = await executeAction(forced, env, { user: p.data?.user || "KoorzhaTest", gift: p.data?.gift || "" });
-    return json({ ok: true, result, state: await getStreamStateRow(env) });
+    return json({ ok: true, result, state: await getStreamStateRow(env, actions) });
   }
 
   if (path === "/api/stream/events/save" && req.method === "POST") {
@@ -491,7 +601,7 @@ async function handleStreamApi(path, req, env) {
         }
       }
     }
-    return json({ ok: true, matched_events: matching.length, executed_actions: executed, state: await getStreamStateRow(env) });
+    return json({ ok: true, matched_events: matching.length, executed_actions: executed, state: await getStreamStateRow(env, actions) });
   }
 
   if (path === "/api/stream/event" && req.method === "POST") {
@@ -500,7 +610,7 @@ async function handleStreamApi(path, req, env) {
     const title = cleanStr(p.data?.title || "", 60), msg = cleanStr(p.data?.message || "", 140);
     const gd = Math.round(Number(p.data?.goal_delta || 0)), cd = Math.round(Number(p.data?.counter_delta || 0));
     const stmts = [];
-    if (title) stmts.push(env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('webhook', ?, ?, 0, ?)").bind(title, msg, JSON.stringify({ title, message: msg, anim: "pop", duration: 6 })));
+    if (title) stmts.push(env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('webhook', ?, ?, 0, ?)").bind(title, msg, JSON.stringify({ title, message: msg, anim: "pop", style: "neon", duration: 6 })));
     if (gd !== 0 || cd !== 0) stmts.push(env.DB.prepare("UPDATE stream_state SET goal_current = MAX(0, goal_current + ?), counter_value = counter_value + ? WHERE id = 'main'").bind(gd, cd));
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, state: await getStreamStateRow(env) });
@@ -610,7 +720,7 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=11`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=12`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
