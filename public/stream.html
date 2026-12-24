@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stream Studio · MiniBio (Privado)</title>
+  <link rel="stylesheet" href="/stream.css" />
+</head>
+<body class="st-body">
+  <!-- Pantalla de bloqueo con clave secreta -->
+  <div id="st-lock" class="st-lock">
+    <form id="st-login-form" class="st-lock-card">
+      <div class="st-lock-badge">🔒 Privado</div>
+      <h1>Stream Studio</h1>
+      <p>Ingresa tu clave secreta (`STREAM_KEY`) para controlar tus overlays de OBS / TikTok LIVE Studio.</p>
+      <input id="st-key-input" type="password" placeholder="kz-..." required autocomplete="off" />
+      <button type="submit" class="st-btn st-btn-primary">Entrar</button>
+      <p id="st-lock-err" class="st-err" hidden></p>
+    </form>
+  </div>
+
+  <!-- Panel principal (solo visible al autenticar) -->
+  <main id="st-app" class="st-shell" hidden>
+    <header class="st-header">
+      <div>
+        <div class="st-crumb"><a href="/">← Editor</a> · <a href="/analytics">Analytics</a></div>
+        <h1>Stream Studio</h1>
+        <p class="st-sub">Overlays privados estilo StreamElements para TikTok LIVE Studio y OBS</p>
+      </div>
+      <div class="st-header-actions">
+        <span id="st-live-dot" class="st-status">Conectado</span>
+        <button id="st-logout-btn" type="button" class="st-btn st-btn-ghost">Salir</button>
+      </div>
+    </header>
+
+    <section class="st-grid">
+      <!-- Meta en vivo -->
+      <div class="st-card">
+        <div class="st-card-head">
+          <h2>🎯 Meta en vivo</h2>
+          <span id="goal-pct" class="st-pill">0%</span>
+        </div>
+        <div class="st-field">
+          <label>Título</label>
+          <input id="goal-title" type="text" maxlength="60" />
+        </div>
+        <div class="st-row">
+          <div class="st-field"><label>Actual</label><input id="goal-current" type="number" min="0" /></div>
+          <div class="st-field"><label>Objetivo</label><input id="goal-target" type="number" min="1" /></div>
+        </div>
+        <div class="st-bar-track"><div id="goal-bar" class="st-bar-fill"></div></div>
+        <div class="st-btn-row">
+          <button type="button" class="st-btn st-btn-ghost" data-gdelta="-1">-1</button>
+          <button type="button" class="st-btn st-btn-ghost" data-gdelta="1">+1</button>
+          <button type="button" class="st-btn st-btn-ghost" data-gdelta="5">+5</button>
+          <button type="button" class="st-btn st-btn-ghost" data-gdelta="10">+10</button>
+          <button type="button" id="goal-save-btn" class="st-btn st-btn-primary">Guardar</button>
+        </div>
+      </div>
+
+      <!-- Contador en vivo -->
+      <div class="st-card">
+        <div class="st-card-head">
+          <h2>🔢 Contador en vivo</h2>
+          <span id="ctr-big" class="st-pill">0</span>
+        </div>
+        <div class="st-field">
+          <label>Título (ej. Victorias, Muertes, Retos)</label>
+          <input id="ctr-title" type="text" maxlength="40" />
+        </div>
+        <div class="st-field">
+          <label>Valor</label>
+          <input id="ctr-value" type="number" />
+        </div>
+        <div class="st-btn-row">
+          <button type="button" class="st-btn st-btn-ghost" data-cdelta="-1">-1</button>
+          <button type="button" class="st-btn st-btn-primary" data-cdelta="1">+1</button>
+          <button type="button" class="st-btn st-btn-ghost" data-cdelta="5">+5</button>
+          <button type="button" id="ctr-reset-btn" class="st-btn st-btn-danger">Reset</button>
+          <button type="button" id="ctr-save-btn" class="st-btn st-btn-ghost">Guardar</button>
+        </div>
+      </div>
+
+      <!-- Alertas en pantalla -->
+      <div class="st-card">
+        <div class="st-card-head"><h2>🚨 Alerta en pantalla</h2></div>
+        <form id="alert-form" class="st-form">
+          <div class="st-field"><label>Título</label><input id="al-title" type="text" maxlength="60" placeholder="¡Nuevo seguidor!" required /></div>
+          <div class="st-field"><label>Mensaje</label><input id="al-msg" type="text" maxlength="140" placeholder="Gracias por el apoyo 🔥" /></div>
+          <button type="submit" class="st-btn st-btn-primary">Lanzar alerta ahora</button>
+        </form>
+      </div>
+
+      <!-- Ruleta en pantalla -->
+      <div class="st-card">
+        <div class="st-card-head"><h2>🎡 Ruleta en directo</h2></div>
+        <div class="st-field">
+          <label>Premios (uno por línea)</label>
+          <textarea id="wh-prizes" rows="4"></textarea>
+        </div>
+        <div class="st-btn-row">
+          <button type="button" id="wh-save-btn" class="st-btn st-btn-ghost">Guardar premios</button>
+          <button type="button" id="wh-spin-btn" class="st-btn st-btn-primary">Girar en pantalla</button>
+        </div>
+        <p id="wh-last" class="st-hint">Último premio: —</p>
+      </div>
+    </section>
+
+    <!-- Browser Sources para OBS / TikTok LIVE Studio -->
+    <section class="st-card">
+      <div class="st-card-head">
+        <h2>📺 Tus Overlays (Browser Source)</h2>
+        <span class="st-pill">Fondo transparente</span>
+      </div>
+      <div id="overlay-links" class="st-links-list"></div>
+    </section>
+
+    <!-- Webhook para TikFinity / Bots -->
+    <section class="st-card">
+      <div class="st-card-head"><h2>⚡ Webhook para TikTok LIVE / TikFinity / Discord</h2></div>
+      <p class="st-hint">Envía un <code>POST</code> con JSON a tu webhook secreto para disparar alertas o sumar a tu meta/contador:</p>
+      <div class="st-copy-row">
+        <code id="webhook-url"></code>
+        <button id="copy-webhook-btn" type="button" class="st-btn st-btn-ghost">Copiar</button>
+      </div>
+      <pre class="st-code">{"type":"alert","title":"Nuevo Regalo","message":"¡Gracias!","goal_delta":1,"counter_delta":0}</pre>
+    </section>
+  </main>
+
+  <div id="st-toast" class="st-toast" hidden>Copiado</div>
+  <script src="/stream.js"></script>
+</body>
+</html>
