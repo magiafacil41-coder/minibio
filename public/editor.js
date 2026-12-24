@@ -123,13 +123,35 @@
     });
   }
 
+  const ALL_MODALS = ["add-modal", "edit-modal", "pages-modal", "qa-modal"];
   const renderPreview = () => window.MiniBioRenderer.renderBioPage(phoneEl, state, activePageId, { preview: true, onPageChange(p) { activePageId = p; renderAll(); }, onShare: copyPublicLink });
   const renderAll = () => { renderTabs(); renderBlocksList(); renderPreview(); };
   const copyPublicLink = () => { navigator.clipboard?.writeText(`${location.origin}/koorzha`).catch(() => {}); showToast("Copiado: /koorzha"); };
-  const openModal = (id) => (document.getElementById(id).hidden = false);
-  const closeModal = (id) => (document.getElementById(id).hidden = true);
+  const openModal = (id) => {
+    ALL_MODALS.forEach((m) => {
+      const el = document.getElementById(m);
+      if (el) el.hidden = m !== id;
+    });
+    document.body.style.overflow = "hidden";
+  };
+  const closeModal = (id) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+    const anyOpen = ALL_MODALS.some((m) => {
+      const node = document.getElementById(m);
+      return node && !node.hidden;
+    });
+    if (!anyOpen) document.body.style.overflow = "";
+  };
 
   document.querySelectorAll("[data-close]").forEach((btn) => btn.addEventListener("click", () => closeModal(btn.dataset.close)));
+  ALL_MODALS.forEach((m) => {
+    const bg = document.getElementById(m);
+    if (bg) bg.addEventListener("click", (e) => { if (e.target === bg) closeModal(m); });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") ALL_MODALS.forEach(closeModal);
+  });
   document.getElementById("add-block-btn").addEventListener("click", () => openModal("add-modal"));
   document.getElementById("copy-link-btn").addEventListener("click", copyPublicLink);
   document.getElementById("share-btn").addEventListener("click", copyPublicLink);
@@ -265,5 +287,210 @@
     draw(); openModal("pages-modal");
   });
 
+  // --- Anonymous Questions Inbox (Q&A) ---
+  let qaItems = [];
+  let qaFilter = "all";
+
+  function formatQaDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso.endsWith("Z") ? iso : `${iso}Z`);
+    if (Number.isNaN(d.getTime())) return iso;
+    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 1) return "Ahora mismo";
+    if (diffMin < 60) return `Hace ${diffMin} min`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `Hace ${diffHr} h`;
+    return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function updateQaBadges(total, unread) {
+    const badge = document.getElementById("qa-unread-badge");
+    const totalPill = document.getElementById("qa-total-pill");
+    if (badge) {
+      const u = Number(unread || 0);
+      badge.textContent = u > 99 ? "99+" : String(u);
+      badge.hidden = u <= 0;
+    }
+    if (totalPill) {
+      totalPill.textContent = `${Number(total || 0)} recibidas`;
+    }
+  }
+
+  function renderQaList() {
+    const listBox = document.getElementById("qa-list");
+    if (!listBox) return;
+    const q = (document.getElementById("qa-search")?.value || "").trim().toLowerCase();
+    const filtered = qaItems.filter((it) => {
+      if (qaFilter === "unread" && it.is_read) return false;
+      if (qaFilter === "pinned" && !it.is_pinned) return false;
+      if (!q) return true;
+      return (
+        it.message.toLowerCase().includes(q) ||
+        (it.country || "").toLowerCase().includes(q) ||
+        (it.device || "").toLowerCase().includes(q)
+      );
+    });
+
+    if (!filtered.length) {
+      const emptyMsg =
+        qaFilter === "unread"
+          ? "No tienes preguntas nuevas sin leer."
+          : qaFilter === "pinned"
+          ? "Aún no has destacado ninguna pregunta con ⭐."
+          : q
+          ? "Ninguna pregunta coincide con tu búsqueda."
+          : "Aún no han enviado preguntas anónimas desde /koorzha.";
+      listBox.innerHTML = `<div class="qa-empty">${esc(emptyMsg)}</div>`;
+      return;
+    }
+
+    listBox.innerHTML = filtered
+      .map((it) => {
+        const cls = ["qa-card", !it.is_read ? "is-unread" : "", it.is_pinned ? "is-pinned" : ""]
+          .filter(Boolean)
+          .join(" ");
+        const devIcon = it.device === "Mobile" ? "📱" : it.device === "Tablet" ? "📟" : "💻";
+        return `
+          <article class="${cls}" data-qa-id="${it.id}">
+            <div class="qa-card-top">
+              <div class="qa-meta">
+                ${!it.is_read ? `<span class="qa-tag-new">NUEVA</span>` : ""}
+                <span>🕒 ${esc(formatQaDate(it.created_at))}</span>
+                <span class="qa-tag-chip">🌎 ${esc(it.country)}</span>
+                <span class="qa-tag-chip">${devIcon} ${esc(it.device)}</span>
+              </div>
+              <button type="button" class="qa-act-btn ${it.is_pinned ? "is-on" : ""}" data-qa-pin="${it.id}" title="Destacar pregunta">
+                ${it.is_pinned ? "⭐ Destacada" : "☆ Destacar"}
+              </button>
+            </div>
+            <p class="qa-msg-text">${esc(it.message)}</p>
+            <div class="qa-card-actions">
+              <button type="button" class="qa-act-btn" data-qa-read="${it.id}">
+                ${it.is_read ? "↺ No leída" : "✓ Leída"}
+              </button>
+              <button type="button" class="qa-act-btn" data-qa-copy="${it.id}">📋 Copiar</button>
+              <button type="button" class="qa-act-btn is-stream" data-qa-stream="${it.id}" title="Mostrar como alerta en tu Stream">📺 Al Stream</button>
+              <button type="button" class="qa-act-btn is-del" data-qa-del="${it.id}" title="Eliminar">🗑</button>
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    listBox.querySelectorAll("[data-qa-pin]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const it = qaItems.find((x) => x.id === Number(btn.dataset.qaPin));
+        if (!it) return;
+        await mutateQa("/api/qa/update", { id: it.id, is_pinned: it.is_pinned ? 0 : 1 });
+      })
+    );
+
+    listBox.querySelectorAll("[data-qa-read]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const it = qaItems.find((x) => x.id === Number(btn.dataset.qaRead));
+        if (!it) return;
+        await mutateQa("/api/qa/update", { id: it.id, is_read: it.is_read ? 0 : 1 });
+      })
+    );
+
+    listBox.querySelectorAll("[data-qa-copy]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const it = qaItems.find((x) => x.id === Number(btn.dataset.qaCopy));
+        if (!it) return;
+        navigator.clipboard?.writeText(it.message).catch(() => {});
+        showToast("Pregunta copiada ✓");
+      })
+    );
+
+    listBox.querySelectorAll("[data-qa-stream]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const it = qaItems.find((x) => x.id === Number(btn.dataset.qaStream));
+        if (!it) return;
+        const savedKey = localStorage.getItem("minibio_stream_key") || "";
+        const headers = { "content-type": "application/json" };
+        if (savedKey) headers["x-stream-key"] = savedKey;
+        try {
+          const res = await fetch("/api/stream/alert", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              title: "❓ Pregunta anónima",
+              message: it.message.slice(0, 140),
+              style: "glass",
+              anim: "pop",
+              duration: 9,
+            }),
+          });
+          if (res.status === 401) {
+            showToast("Abre 📺 Stream e ingresa tu clave primero");
+            return;
+          }
+          const d = await res.json();
+          if (d.ok) {
+            showToast("📺 Enviada a tu Stream en vivo ✓");
+            if (!it.is_read) mutateQa("/api/qa/update", { id: it.id, is_read: 1 });
+          }
+        } catch {
+          showToast("Error al conectar con Stream");
+        }
+      })
+    );
+
+    listBox.querySelectorAll("[data-qa-del]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.dataset.qaDel);
+        await mutateQa("/api/qa/delete", { id });
+        showToast("Pregunta eliminada");
+      })
+    );
+  }
+
+  async function loadQaInbox() {
+    try {
+      const res = await fetch("/api/qa");
+      const d = await res.json();
+      if (!d.ok) return;
+      qaItems = d.items || [];
+      updateQaBadges(d.total_count, d.unread_count);
+      renderQaList();
+    } catch {}
+  }
+
+  async function mutateQa(url, payload) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload ? JSON.stringify(payload) : "{}",
+      });
+      const d = await res.json();
+      if (!d.ok) return;
+      qaItems = d.items || [];
+      updateQaBadges(d.total_count, d.unread_count);
+      renderQaList();
+    } catch {}
+  }
+
+  document.getElementById("open-qa-btn").addEventListener("click", () => {
+    openModal("qa-modal");
+    loadQaInbox();
+  });
+  document.getElementById("qa-refresh-btn").addEventListener("click", () => {
+    loadQaInbox();
+    showToast("Bandeja actualizada");
+  });
+  document.getElementById("qa-read-all-btn").addEventListener("click", async () => {
+    await mutateQa("/api/qa/read-all");
+    showToast("Todas marcadas como leídas ✓");
+  });
+  document.getElementById("qa-search").addEventListener("input", renderQaList);
+  document.querySelectorAll("[data-qa-filter]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      qaFilter = btn.dataset.qaFilter;
+      document.querySelectorAll("[data-qa-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderQaList();
+    })
+  );
+
+  loadQaInbox();
   fetch("/api/bio").then((r) => r.json()).then((d) => { if (!d.ok) return; state = d; if (state.pages[0]) activePageId = state.pages[0].id; renderAll(); }).catch(() => setStatus("Error cargando", true));
 })();
