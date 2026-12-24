@@ -491,6 +491,14 @@
     })
   );
 
+  const lockBtn = document.getElementById("ed-lock-btn");
+  if (lockBtn) {
+    lockBtn.addEventListener("click", async () => {
+      try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+      location.reload();
+    });
+  }
+
   loadQaInbox();
   fetch("/api/bio").then((r) => r.json()).then((d) => { if (!d.ok) return; state = d; if (state.pages[0]) activePageId = state.pages[0].id; renderAll(); }).catch(() => setStatus("Error cargando", true));
 })();
