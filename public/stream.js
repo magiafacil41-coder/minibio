@@ -1,11 +1,26 @@
 (function () {
   const STORAGE_KEY = "minibio_stream_key";
+  const DEFAULT_LAYOUT = {
+    res: "1080x1920",
+    elements: {
+      alerts: { x: 50, y: 20, scale: 1, visible: true, label: "🚨 Alertas" },
+      goal: { x: 50, y: 84, scale: 1, visible: true, label: "🎯 Meta" },
+      counter: { x: 82, y: 12, scale: 1, visible: true, label: "🔢 Contador" },
+      wheel: { x: 50, y: 50, scale: 1, visible: true, label: "🎡 Ruleta" },
+    },
+  };
+
   let key = localStorage.getItem(STORAGE_KEY) || "";
+  let layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  let draggingEl = null;
 
   const lockEl = document.getElementById("st-lock");
   const appEl = document.getElementById("st-app");
   const errEl = document.getElementById("st-lock-err");
   const toastEl = document.getElementById("st-toast");
+  const savePill = document.getElementById("st-save-pill");
+  const stageEl = document.getElementById("st-stage");
+  const resSel = document.getElementById("cv-res");
 
   const toast = (m) => { toastEl.textContent = m; toastEl.hidden = false; setTimeout(() => (toastEl.hidden = true), 1600); };
 
@@ -18,6 +33,95 @@
     if (res.status === 401) throw new Error("unauthorized");
     return res.json();
   }
+
+  function mergeLayout(incoming) {
+    const base = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+    if (!incoming || typeof incoming !== "object") return base;
+    if (typeof incoming.res === "string") base.res = incoming.res;
+    if (incoming.elements && typeof incoming.elements === "object") {
+      for (const k of Object.keys(base.elements)) {
+        const src = incoming.elements[k];
+        if (!src) continue;
+        base.elements[k].x = Math.max(5, Math.min(95, Number(src.x ?? base.elements[k].x)));
+        base.elements[k].y = Math.max(5, Math.min(95, Number(src.y ?? base.elements[k].y)));
+        base.elements[k].scale = Math.max(0.5, Math.min(1.8, Number(src.scale ?? 1)));
+        base.elements[k].visible = src.visible !== false;
+      }
+    }
+    return base;
+  }
+
+  function renderCanvas() {
+    stageEl.dataset.res = layout.res || "1080x1920";
+    resSel.value = layout.res || "1080x1920";
+    for (const [id, cfg] of Object.entries(layout.elements)) {
+      const node = stageEl.querySelector(`[data-el="${id}"]`);
+      if (!node) continue;
+      node.style.left = `${cfg.x}%`;
+      node.style.top = `${cfg.y}%`;
+      node.style.transform = `translate(-50%, -50%) scale(${cfg.scale})`;
+      node.classList.toggle("is-off", !cfg.visible);
+    }
+    const layers = document.getElementById("st-layers");
+    layers.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => `
+      <div class="st-layer-row">
+        <div class="st-layer-top">
+          <label><input type="checkbox" data-vis="${id}" ${cfg.visible ? "checked" : ""}/> ${cfg.label}</label>
+          <span class="st-layer-coords">${Math.round(cfg.x)}% , ${Math.round(cfg.y)}%</span>
+        </div>
+        <label class="st-hint">Tamaño: ${Math.round(cfg.scale * 100)}%</label>
+        <input type="range" min="0.5" max="1.6" step="0.05" value="${cfg.scale}" data-scl="${id}" />
+      </div>`).join("");
+
+    layers.querySelectorAll("[data-vis]").forEach((cb) => cb.addEventListener("change", () => {
+      layout.elements[cb.dataset.vis].visible = cb.checked;
+      renderCanvas();
+    }));
+    layers.querySelectorAll("[data-scl]").forEach((rng) => rng.addEventListener("input", () => {
+      layout.elements[rng.dataset.scl].scale = Number(rng.value);
+      const node = stageEl.querySelector(`[data-el="${rng.dataset.scl}"]`);
+      if (node) node.style.transform = `translate(-50%, -50%) scale(${rng.value})`;
+    }));
+  }
+
+  // Pointer drag inside stage (works on mouse & touch)
+  stageEl.querySelectorAll(".st-draggable").forEach((node) => {
+    node.addEventListener("pointerdown", (e) => {
+      draggingEl = node.dataset.el;
+      node.setPointerCapture(e.pointerId);
+    });
+    node.addEventListener("pointermove", (e) => {
+      if (draggingEl !== node.dataset.el) return;
+      const r = stageEl.getBoundingClientRect();
+      const x = Math.max(5, Math.min(95, ((e.clientX - r.left) / r.width) * 100));
+      const y = Math.max(5, Math.min(95, ((e.clientY - r.top) / r.height) * 100));
+      layout.elements[draggingEl].x = Number(x.toFixed(1));
+      layout.elements[draggingEl].y = Number(y.toFixed(1));
+      node.style.left = `${x}%`;
+      node.style.top = `${y}%`;
+    });
+    node.addEventListener("pointerup", () => {
+      if (!draggingEl) return;
+      draggingEl = null;
+      renderCanvas();
+    });
+  });
+
+  resSel.addEventListener("change", () => {
+    layout.res = resSel.value;
+    renderCanvas();
+  });
+
+  document.getElementById("cv-save-btn").addEventListener("click", async () => {
+    savePill.textContent = "Guardando…";
+    const data = await api("/api/stream/layout", "POST", { layout });
+    if (data.ok) {
+      layout = mergeLayout(data.state.layout);
+      renderCanvas();
+      savePill.textContent = "Posiciones guardadas ✓";
+      toast("Layout guardado en vivo ✓");
+    }
+  });
 
   function renderState(s) {
     if (!s) return;
@@ -34,31 +138,23 @@
 
     document.getElementById("wh-prizes").value = (s.wheel_prizes || []).join("\n");
     document.getElementById("wh-last").textContent = `Último premio: ${s.wheel_last_prize || "—"}`;
+
+    if (s.layout) {
+      layout = mergeLayout(s.layout);
+      renderCanvas();
+    }
   }
 
   function renderLinks() {
-    const origin = location.origin;
     const enc = encodeURIComponent(key);
-    const list = [
-      { name: "Alertas", url: `${origin}/overlay/alerts?key=${enc}` },
-      { name: "Meta", url: `${origin}/overlay/goal?key=${enc}` },
-      { name: "Contador", url: `${origin}/overlay/counter?key=${enc}` },
-      { name: "Ruleta", url: `${origin}/overlay/wheel?key=${enc}` },
-    ];
-    const wrap = document.getElementById("overlay-links");
-    wrap.innerHTML = list.map((it) => `
-      <div class="st-copy-row">
-        <strong>${it.name}</strong>
-        <code>${it.url}</code>
-        <button type="button" class="st-btn st-btn-ghost" data-copy="${it.url}">Copiar</button>
-        <a class="st-btn st-btn-ghost" href="${it.url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Abrir</a>
-      </div>`).join("");
-    wrap.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-      navigator.clipboard?.writeText(b.dataset.copy).catch(() => {});
-      toast("URL de overlay copiada");
-    }));
-
-    const wh = `${origin}/api/stream/event?key=${enc}`;
+    const master = `${location.origin}/overlay/all?key=${enc}`;
+    document.getElementById("master-overlay-url").textContent = master;
+    document.getElementById("open-master-link").href = master;
+    document.getElementById("copy-master-btn").onclick = () => {
+      navigator.clipboard?.writeText(master).catch(() => {});
+      toast("Link único copiado ✓");
+    };
+    const wh = `${location.origin}/api/stream/event?key=${enc}`;
     document.getElementById("webhook-url").textContent = wh;
     document.getElementById("copy-webhook-btn").onclick = () => {
       navigator.clipboard?.writeText(wh).catch(() => {});
@@ -103,7 +199,6 @@
     const data = await api("/api/stream/goal", "POST", { title, current: Math.max(0, cur), target });
     if (data.ok) { renderState(data.state); toast("Meta actualizada ✓"); }
   }
-
   document.getElementById("goal-save-btn").addEventListener("click", () => saveGoal(0));
   document.querySelectorAll("[data-gdelta]").forEach((b) => b.addEventListener("click", () => saveGoal(Number(b.dataset.gdelta))));
 
@@ -113,7 +208,6 @@
     const data = await api("/api/stream/counter", "POST", { title, value: next });
     if (data.ok) { renderState(data.state); toast("Contador actualizado ✓"); }
   }
-
   document.getElementById("ctr-save-btn").addEventListener("click", () => saveCounter(Number(document.getElementById("ctr-value").value || 0), false));
   document.getElementById("ctr-reset-btn").addEventListener("click", () => saveCounter(0, false));
   document.querySelectorAll("[data-cdelta]").forEach((b) => b.addEventListener("click", () => saveCounter(Number(b.dataset.cdelta), true)));
@@ -123,7 +217,7 @@
     const title = document.getElementById("al-title").value.trim();
     const message = document.getElementById("al-msg").value.trim();
     const data = await api("/api/stream/alert", "POST", { title, message });
-    if (data.ok) { toast("¡Alerta enviada al overlay!"); }
+    if (data.ok) toast("¡Alerta enviada!");
   });
 
   const getPrizes = () => document.getElementById("wh-prizes").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
