@@ -15,6 +15,7 @@
   let actions = [];
   let events = [];
   let draggingEl = null;
+  let selectedLayerId = null;
   let layoutSaveTimer = null;
   let miniAngle = 0;
 
@@ -43,19 +44,48 @@
 
   function mergeLayout(incoming) {
     const base = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
-    if (!incoming || typeof incoming !== "object") return base;
-    if (typeof incoming.res === "string") base.res = incoming.res;
-    if (incoming.elements && typeof incoming.elements === "object") {
-      for (const k of Object.keys(base.elements)) {
-        const src = incoming.elements[k];
-        if (!src) continue;
-        base.elements[k].x = Math.max(5, Math.min(95, Number(src.x ?? base.elements[k].x)));
-        base.elements[k].y = Math.max(5, Math.min(95, Number(src.y ?? base.elements[k].y)));
-        base.elements[k].scale = Math.max(0.4, Math.min(2.0, Number(src.scale ?? 1)));
-        base.elements[k].visible = src.visible !== false;
+    if (incoming && typeof incoming === "object") {
+      if (typeof incoming.res === "string") base.res = incoming.res;
+      if (incoming.elements && typeof incoming.elements === "object") {
+        for (const [k, src] of Object.entries(incoming.elements)) {
+          if (!src || typeof src !== "object") continue;
+          const prev = base.elements[k] || { x: 50, y: 30, scale: 1, visible: true, label: src.label || `⚡ ${k}` };
+          base.elements[k] = {
+            x: Math.max(5, Math.min(95, Number(src.x ?? prev.x))),
+            y: Math.max(5, Math.min(95, Number(src.y ?? prev.y))),
+            scale: Math.max(0.4, Math.min(2.0, Number(src.scale ?? prev.scale))),
+            visible: src.visible !== false,
+            label: src.label || prev.label,
+          };
+        }
       }
     }
+    syncActionLayers(base);
     return base;
+  }
+
+  function syncActionLayers(targetLayout) {
+    const l = targetLayout || layout;
+    if (!l.elements) l.elements = {};
+    const validActionIds = new Set(actions.map((a) => a.id));
+    for (const k of Object.keys(l.elements)) {
+      if (!DEFAULT_LAYOUT.elements[k] && !validActionIds.has(k)) {
+        delete l.elements[k];
+      }
+    }
+    actions.forEach((a, idx) => {
+      if (!l.elements[a.id]) {
+        l.elements[a.id] = {
+          x: 50,
+          y: Math.min(82, 28 + idx * 12),
+          scale: 1,
+          visible: true,
+          label: `⚡ ${a.name}`,
+        };
+      } else {
+        l.elements[a.id].label = `⚡ ${a.name}`;
+      }
+    });
   }
 
   function debouncedSaveLayout() {
@@ -77,22 +107,58 @@
     node.style.top = `${cfg.y}%`;
     node.style.transform = `translate(-50%, -50%) scale(${cfg.scale})`;
     node.classList.toggle("is-off", !cfg.visible);
+    node.classList.toggle("is-selected", selectedLayerId === id);
+  }
+
+  function bindStageDrag() {
+    stageEl.querySelectorAll(".st-draggable").forEach((node) => {
+      node.addEventListener("pointerdown", (e) => {
+        draggingEl = node.dataset.el;
+        selectedLayerId = draggingEl;
+        stageEl.querySelectorAll(".st-draggable").forEach((n) => n.classList.toggle("is-selected", n.dataset.el === selectedLayerId));
+        node.setPointerCapture(e.pointerId);
+      });
+      node.addEventListener("pointermove", (e) => {
+        if (draggingEl !== node.dataset.el) return;
+        const r = stageEl.getBoundingClientRect();
+        const x = Math.max(5, Math.min(95, ((e.clientX - r.left) / r.width) * 100));
+        const y = Math.max(5, Math.min(95, ((e.clientY - r.top) / r.height) * 100));
+        layout.elements[draggingEl].x = Number(x.toFixed(1));
+        layout.elements[draggingEl].y = Number(y.toFixed(1));
+        applyNodeStyle(draggingEl);
+        const coord = document.querySelector(`[data-coord="${draggingEl}"]`);
+        if (coord) coord.textContent = `${Math.round(x)}%, ${Math.round(y)}%`;
+      });
+      node.addEventListener("pointerup", () => {
+        if (!draggingEl) return;
+        draggingEl = null;
+        renderActions();
+        debouncedSaveLayout();
+      });
+    });
   }
 
   function renderCanvas() {
+    syncActionLayers(layout);
     stageEl.dataset.res = layout.res || "1080x1920";
     resSel.value = layout.res || "1080x1920";
+
+    stageEl.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => {
+      const isAction = !DEFAULT_LAYOUT.elements[id];
+      return `<div class="st-draggable${isAction ? " is-action" : ""}${selectedLayerId === id ? " is-selected" : ""}" data-el="${esc(id)}"><span class="dg-tag">${esc(cfg.label)}</span></div>`;
+    }).join("");
     for (const id of Object.keys(layout.elements)) applyNodeStyle(id);
+    bindStageDrag();
 
     const layers = document.getElementById("st-layers");
     layers.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => `
-      <div class="st-layer-row">
+      <div class="st-layer-row" data-layer-row="${esc(id)}">
         <div class="st-layer-top">
-          <label><input type="checkbox" data-vis="${id}" ${cfg.visible ? "checked" : ""}/> ${cfg.label}</label>
-          <span class="st-layer-coords" data-coord="${id}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
+          <label><input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""}/> ${esc(cfg.label)}</label>
+          <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
         </div>
-        <label class="st-hint">Tamaño: <strong data-scl-lbl="${id}">${Math.round(cfg.scale * 100)}%</strong></label>
-        <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${id}" />
+        <label class="st-hint">Tamaño: <strong data-scl-lbl="${esc(id)}">${Math.round(cfg.scale * 100)}%</strong></label>
+        <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" />
       </div>`).join("");
 
     layers.querySelectorAll("[data-vis]").forEach((cb) => cb.addEventListener("change", () => {
@@ -112,28 +178,12 @@
     }));
   }
 
-  stageEl.querySelectorAll(".st-draggable").forEach((node) => {
-    node.addEventListener("pointerdown", (e) => {
-      draggingEl = node.dataset.el;
-      node.setPointerCapture(e.pointerId);
-    });
-    node.addEventListener("pointermove", (e) => {
-      if (draggingEl !== node.dataset.el) return;
-      const r = stageEl.getBoundingClientRect();
-      const x = Math.max(5, Math.min(95, ((e.clientX - r.left) / r.width) * 100));
-      const y = Math.max(5, Math.min(95, ((e.clientY - r.top) / r.height) * 100));
-      layout.elements[draggingEl].x = Number(x.toFixed(1));
-      layout.elements[draggingEl].y = Number(y.toFixed(1));
-      applyNodeStyle(draggingEl);
-      const coord = document.querySelector(`[data-coord="${draggingEl}"]`);
-      if (coord) coord.textContent = `${Math.round(x)}%, ${Math.round(y)}%`;
-    });
-    node.addEventListener("pointerup", () => {
-      if (!draggingEl) return;
-      draggingEl = null;
-      debouncedSaveLayout();
-    });
-  });
+  function focusLayerOnCanvas(id) {
+    selectedLayerId = id;
+    stageEl.querySelectorAll(".st-draggable").forEach((n) => n.classList.toggle("is-selected", n.dataset.el === id));
+    stageEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    toast("Capa seleccionada en el lienzo 📍");
+  }
 
   resSel.addEventListener("change", () => {
     layout.res = resSel.value;
@@ -186,11 +236,20 @@
       return;
     }
     body.innerHTML = filtered.map((a) => {
-      const desc = a.video_url ? `Video: ${a.video_url.split("/").pop()}` : (a.alert_title || a.alert_msg || "Alerta");
+      const pos = layout.elements[a.id];
+      const effects = [];
+      if (Number(a.points_delta || 0) !== 0) effects.push(`🎯 ${a.points_delta > 0 ? "+" : ""}${a.points_delta}`);
+      if (Number(a.counter_delta || 0) !== 0) effects.push(`🔢 ${a.counter_delta > 0 ? "+" : ""}${a.counter_delta}`);
+      if (a.spin_wheel) effects.push("🎡 Ruleta");
+      if (a.video_url) effects.push(`Video: ${a.video_url.split("/").pop()}`);
+      else if (a.alert_title) effects.push(a.alert_title);
+      if (pos) effects.push(`(${Math.round(pos.x)}%, ${Math.round(pos.y)}%)`);
+      const desc = effects.join(" · ") || "Alerta";
       return `
         <tr>
           <td>
             <button class="st-ic-btn st-ic-play" title="Probar" data-act-test="${esc(a.id)}">▶</button>
+            <button class="st-ic-btn" title="Ubicar en pantalla" data-act-loc="${esc(a.id)}">📍</button>
             <button class="st-ic-btn" title="Editar" data-act-edit="${esc(a.id)}">✎</button>
             <button class="st-ic-btn" title="Duplicar" data-act-dup="${esc(a.id)}">⧉</button>
             <button class="st-ic-btn st-ic-del" title="Eliminar" data-act-del="${esc(a.id)}">🗑</button>
@@ -212,6 +271,7 @@
       const d = await api("/api/stream/actions/test", "POST", { id: b.dataset.actTest, user: "KoorzhaTest" });
       if (d.ok) { renderState(d.state); toast("Acción disparada en pantalla ▶"); }
     }));
+    body.querySelectorAll("[data-act-loc]").forEach((b) => b.addEventListener("click", () => focusLayerOnCanvas(b.dataset.actLoc)));
     body.querySelectorAll("[data-act-edit]").forEach((b) => b.addEventListener("click", () => {
       const a = actions.find((x) => x.id === b.dataset.actEdit);
       if (a) openActionModal(a);
@@ -221,11 +281,18 @@
       if (!a) return;
       const copy = { ...a, id: `act_${Date.now().toString(36)}`, name: `${a.name}_copia` };
       const d = await api("/api/stream/actions/save", "POST", copy);
-      if (d.ok) { actions = d.actions; renderActions(); renderEvents(); toast("Acción duplicada"); }
+      if (d.ok) { actions = d.actions; renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout(); toast("Acción duplicada"); }
     }));
     body.querySelectorAll("[data-act-del]").forEach((b) => b.addEventListener("click", async () => {
-      const d = await api("/api/stream/actions/delete", "POST", { id: b.dataset.actDel });
-      if (d.ok) { actions = d.actions; renderActions(); renderEvents(); toast("Acción eliminada"); }
+      const delId = b.dataset.actDel;
+      const d = await api("/api/stream/actions/delete", "POST", { id: delId });
+      if (d.ok) {
+        actions = d.actions;
+        delete layout.elements[delId];
+        if (selectedLayerId === delId) selectedLayerId = null;
+        renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout();
+        toast("Acción eliminada");
+      }
     }));
   }
 
@@ -336,7 +403,7 @@
       sound_url: document.getElementById("af-sound").value.trim(),
     };
     const d = await api("/api/stream/actions/save", "POST", payload);
-    if (d.ok) { actions = d.actions; renderActions(); renderEvents(); closeM("act-modal"); toast("Acción guardada ✓"); }
+    if (d.ok) { actions = d.actions; renderCanvas(); renderActions(); renderEvents(); closeM("act-modal"); debouncedSaveLayout(); toast("Acción guardada y añadida al lienzo ✓"); }
   });
 
   document.getElementById("evt-form").addEventListener("submit", async (e) => {
