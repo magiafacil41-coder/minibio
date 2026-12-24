@@ -720,7 +720,7 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=12`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=13`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
