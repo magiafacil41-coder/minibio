@@ -15,6 +15,10 @@
         <span id="save-status" class="save-status">Sincronizado</span>
       </div>
       <div class="editor-header-right">
+        <button id="open-qa-btn" type="button" class="ed-btn ed-btn-ghost ed-qa-trigger">
+          <span>❓ Preguntas</span>
+          <span id="qa-unread-badge" class="qa-badge" hidden>0</span>
+        </button>
         <a href="/stream" class="ed-btn ed-btn-ghost">📺 Stream</a>
         <a href="/analytics" class="ed-btn ed-btn-ghost">📊 Analytics</a>
         <a id="open-public-top" href="/koorzha" target="_blank" rel="noopener noreferrer" class="ed-btn ed-btn-primary">Ver /koorzha ↗</a>
@@ -104,6 +108,34 @@
       <div class="modal-actions">
         <button type="button" class="ed-btn ed-btn-dark" data-close="pages-modal">Listo</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal: Bandeja de Preguntas Anónimas (Q&A) -->
+  <div id="qa-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-qa">
+      <div class="modal-head qa-modal-head">
+        <div class="qa-head-title">
+          <h3>❓ Preguntas anónimas</h3>
+          <span id="qa-total-pill" class="qa-count-pill">0</span>
+        </div>
+        <div class="qa-head-actions">
+          <button type="button" id="qa-read-all-btn" class="ed-btn ed-btn-outline ed-btn-xs">✓ Marcar leídas</button>
+          <button type="button" id="qa-refresh-btn" class="icon-btn" title="Actualizar">↻</button>
+          <button type="button" class="modal-close" data-close="qa-modal" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+
+      <div class="qa-toolbar">
+        <input id="qa-search" type="search" class="qa-search-input" placeholder="🔍 Buscar pregunta, país o dispositivo…" />
+        <div class="qa-filters" role="tablist">
+          <button type="button" class="qa-filter-btn active" data-qa-filter="all">Todas</button>
+          <button type="button" class="qa-filter-btn" data-qa-filter="unread">Nuevas</button>
+          <button type="button" class="qa-filter-btn" data-qa-filter="pinned">⭐ Destacadas</button>
+        </div>
+      </div>
+
+      <div id="qa-list" class="qa-list"></div>
     </div>
   </div>
 
