@@ -17,6 +17,7 @@ const ASSET_ROUTES = {
   "/stream/": { file: "stream.html", type: "text/html; charset=utf-8" },
   "/stream.css": { file: "stream.css", type: "text/css; charset=utf-8" },
   "/stream.js": { file: "stream.js", type: "application/javascript; charset=utf-8" },
+  "/overlay/all": { file: "overlay.html", type: "text/html; charset=utf-8" },
   "/overlay/alerts": { file: "overlay.html", type: "text/html; charset=utf-8" },
   "/overlay/goal": { file: "overlay.html", type: "text/html; charset=utf-8" },
   "/overlay/counter": { file: "overlay.html", type: "text/html; charset=utf-8" },
@@ -100,6 +101,8 @@ async function getStreamStateRow(env) {
   let prizes = ["Saludo", "VIP", "Reto", "Cofre", "Gira otra vez"];
   try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
   if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
+  let layout = {};
+  try { layout = JSON.parse(row?.layout_json || "{}"); } catch {}
   return {
     goal_title: row?.goal_title || "Meta de seguidores",
     goal_current: Number(row?.goal_current || 0),
@@ -109,6 +112,7 @@ async function getStreamStateRow(env) {
     wheel_prizes: prizes,
     wheel_spin_id: Number(row?.wheel_spin_id || 0),
     wheel_last_prize: row?.wheel_last_prize || "",
+    layout,
   };
 }
 
@@ -124,7 +128,7 @@ async function handleStreamApi(path, req, env) {
     const mode = new URL(req.url).searchParams.get("mode") || "alerts";
     const state = await getStreamStateRow(env);
     let alert = null;
-    if (mode === "alerts") {
+    if (mode === "alerts" || mode === "all") {
       const next = await env.DB.prepare("SELECT id, title, message FROM stream_alerts WHERE shown = 0 ORDER BY id ASC LIMIT 1").first();
       if (next) {
         alert = next;
@@ -132,6 +136,13 @@ async function handleStreamApi(path, req, env) {
       }
     }
     return json({ ok: true, state, alert });
+  }
+
+  if (path === "/api/stream/layout" && req.method === "POST") {
+    const p = await readSafeJson(req, 8192); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const lj = JSON.stringify(p.data?.layout && typeof p.data.layout === "object" ? p.data.layout : {}).slice(0, 4096);
+    await env.DB.prepare("UPDATE stream_state SET layout_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(lj).run();
+    return json({ ok: true, state: await getStreamStateRow(env) });
   }
 
   if (path === "/api/stream/goal" && req.method === "POST") {
@@ -321,7 +332,7 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const upstream = await fetch(`${RAW_BASE}/${entry.file}?v=4`, { cf: { cacheTtl: 60, cacheEverything: true } });
+  const upstream = await fetch(`${RAW_BASE}/${entry.file}?v=5`, { cf: { cacheTtl: 60, cacheEverything: true } });
   if (!upstream.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(upstream.body, { headers: { "content-type": entry.type, "cache-control": "public, max-age=60" } });
 }
