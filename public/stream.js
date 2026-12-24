@@ -361,7 +361,7 @@
         layout.elements[draggingEl].y = Number(y.toFixed(1));
         applyNodeStyle(draggingEl);
         const coord = document.querySelector(`[data-coord="${CSS.escape(draggingEl)}"]`);
-        if (coord) coord.textContent = `${Math.round(x)}%, ${Math.round(y)}%`;
+        if (coord) coord.textContent = `📍 ${Math.round(x)}%, ${Math.round(y)}%`;
         updateSelectedBar();
       });
       node.addEventListener("pointerup", () => {
@@ -379,22 +379,33 @@
   }
 
   function buildLayerRowHtml(id, cfg, isAction) {
+    const cls = [
+      "st-layer-card",
+      isAction ? "is-action-card" : "is-widget-card",
+      selectedLayerId === id ? "is-active" : "",
+      !cfg.visible ? "is-muted" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     return `
-      <div class="st-layer-row${selectedLayerId === id ? " is-active" : ""}" data-layer-row="${esc(id)}">
+      <div class="${cls}" data-layer-row="${esc(id)}">
         <div class="st-layer-top">
-          <div class="st-layer-name">
+          <label class="st-layer-name" title="${esc(cfg.label)}">
             <input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""} title="Mostrar u ocultar en el stream" />
             <span>${esc(cfg.label)}</span>
-          </div>
-          <div class="st-layer-meta">
-            <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
-            ${isAction ? `<button type="button" class="st-btn-mini" data-layer-test="${esc(id)}" title="Probar aquí">▶</button>` : ""}
-          </div>
+          </label>
+          ${
+            isAction
+              ? `<button type="button" class="st-btn-mini" data-layer-test="${esc(id)}" title="Probar acción">▶</button>`
+              : `<button type="button" class="st-btn-mini" data-layer-center="${esc(id)}" title="Centrar widget">⌖</button>`
+          }
         </div>
-        <div class="st-layer-scale-row">
-          <span data-scl-lbl="${esc(id)}">Escala ${Math.round(cfg.scale * 100)}%</span>
-          <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" />
+        <div class="st-layer-badges">
+          <span class="st-layer-chip st-layer-coords" data-coord="${esc(id)}">📍 ${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
+          <span class="st-layer-chip st-layer-scl-pill" data-scl-lbl="${esc(id)}">${Math.round(cfg.scale * 100)}%</span>
         </div>
+        <input class="st-layer-slider" type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" aria-label="Escala de ${esc(cfg.label)}" />
       </div>`;
   }
 
@@ -440,6 +451,8 @@
         cb.addEventListener("change", () => {
           const id = cb.dataset.vis;
           layout.elements[id].visible = cb.checked;
+          const card = cb.closest("[data-layer-row]");
+          if (card) card.classList.toggle("is-muted", !cb.checked);
           applyNodeStyle(id);
           debouncedSaveLayout();
         });
@@ -450,7 +463,7 @@
           const val = Number(rng.value);
           layout.elements[id].scale = val;
           const lbl = box.querySelector(`[data-scl-lbl="${CSS.escape(id)}"]`);
-          if (lbl) lbl.textContent = `Escala ${Math.round(val * 100)}%`;
+          if (lbl) lbl.textContent = `${Math.round(val * 100)}%`;
           applyNodeStyle(id);
           updateSelectedBar();
           renderActions();
@@ -459,6 +472,18 @@
       });
       box.querySelectorAll("[data-layer-test]").forEach((btn) => {
         btn.addEventListener("click", () => triggerActionTest(btn.dataset.layerTest));
+      });
+      box.querySelectorAll("[data-layer-center]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.layerCenter;
+          if (!layout.elements[id]) return;
+          layout.elements[id].x = 50;
+          layout.elements[id].y = 50;
+          selectLayer(id, false);
+          renderCanvas();
+          debouncedSaveLayout();
+          toast("Widget centrado ⌖");
+        });
       });
     });
 
