@@ -136,6 +136,7 @@
       let wheelAngle = 0;
       let alertBusy = false;
       let wheelHideTimer = null;
+      let lastLayout = {};
 
       if (!key) return;
       const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -205,6 +206,17 @@
       function playAlert(alert) {
         alertBusy = true;
         const pl = alert.payload || {};
+        const elCfg = (lastLayout && lastLayout.elements && pl.action_id && lastLayout.elements[pl.action_id])
+          || (lastLayout && lastLayout.elements && lastLayout.elements.alerts)
+          || DEFAULT_EL.alerts;
+        if (elCfg && elCfg.visible === false) { alertBusy = false; return; }
+        if (isAll) {
+          const scl = Math.max(0.4, Math.min(2.2, Number(elCfg.scale ?? 1)));
+          slots.alerts.style.display = "block";
+          slots.alerts.style.left = `${Number(elCfg.x ?? DEFAULT_EL.alerts.x)}%`;
+          slots.alerts.style.top = `${Number(elCfg.y ?? DEFAULT_EL.alerts.y)}%`;
+          slots.alerts.style.transform = `translate(-50%, -50%) scale(${scl})`;
+        }
         const durSec = Math.max(1, Math.min(60, Number(pl.duration || 6)));
         const anim = ["pop","bounce","shake","confetti"].includes(pl.anim) ? pl.anim : "pop";
         const videoUrl = pl.video_url || "";
@@ -272,7 +284,8 @@
           const d = await res.json();
           if (!d.ok) return;
           const s = d.state;
-          applyLayout(s.layout);
+          lastLayout = s.layout || {};
+          applyLayout(lastLayout);
 
           if (isAll || mode === "goal") {
             const pct = Math.min(100, Math.round((Number(s.goal_current||0) / Math.max(1, Number(s.goal_target||1))) * 100));
