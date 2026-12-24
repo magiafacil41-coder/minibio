@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>koorzha · MiniBio</title>
+  <meta name="description" content="Todos los enlaces y comunidad de @koorzha." />
+  <link rel="stylesheet" href="/bio.css" />
+</head>
+<body class="bio-public-body">
+  <div id="bio-root" class="bio-public-shell"></div>
+  <div id="toast" class="bio-toast" hidden>Enlace copiado</div>
+
+  <script src="/renderer.js"></script>
+  <script>
+    (function () {
+      const root = document.getElementById("bio-root");
+      const toast = document.getElementById("toast");
+      const params = new URLSearchParams(location.search);
+      const utmSource = params.get("ref") || params.get("utm_source") || "";
+      let state = { pages: [], blocks: [] };
+      let activePageId = params.get("page") || "principal";
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.hidden = false;
+        setTimeout(() => (toast.hidden = true), 1800);
+      }
+
+      function sendEvent(payload) {
+        const body = JSON.stringify({
+          ...payload,
+          referrer: document.referrer || "",
+          utm_source: utmSource,
+        });
+        if (navigator.sendBeacon) {
+          const blob = new Blob([body], { type: "application/json" });
+          if (navigator.sendBeacon("/api/track", blob)) return;
+        }
+        fetch("/api/track", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+          keepalive: true,
+        }).catch(() => {});
+      }
+
+      function draw() {
+        window.MiniBioRenderer.renderBioPage(root, state, activePageId, {
+          preview: false,
+          onPageChange(pid) {
+            activePageId = pid;
+            draw();
+          },
+          onShare() {
+            const url = location.origin + "/koorzha";
+            if (navigator.share) {
+              navigator.share({ title: "koorzha · MiniBio", url }).catch(() => {});
+            } else {
+              navigator.clipboard?.writeText(url).catch(() => {});
+              showToast("Enlace copiado: /koorzha");
+            }
+          },
+          onLinkClick(info) {
+            sendEvent({
+              event_type: "link_click",
+              link_id: info.link_id,
+              link_label: info.link_label,
+              grid_type: info.grid_type,
+            });
+          },
+        });
+      }
+
+      sendEvent({
+        event_type: "page_view",
+        link_id: "koorzha",
+        link_label: "MiniBio /koorzha",
+        grid_type: "",
+      });
+
+      fetch("/api/bio")
+        .then((r) => r.json())
+        .then((data) => {
+          if (!data.ok) return;
+          state = data;
+          if (!state.pages.some((p) => p.id === activePageId) && state.pages[0]) {
+            activePageId = state.pages[0].id;
+          }
+          draw();
+        })
+        .catch(() => {
+          root.innerHTML = `<p style="color:#fff;text-align:center;padding:3rem">No se pudo cargar el perfil.</p>`;
+        });
+    })();
+  </script>
+</body>
+</html>
