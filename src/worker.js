@@ -15,6 +15,7 @@ const ASSET_ROUTES = {
   "/analytics.js": { file: "analytics.js", type: "application/javascript; charset=utf-8" },
   "/stream": { file: "stream.html", type: "text/html; charset=utf-8" },
   "/stream/": { file: "stream.html", type: "text/html; charset=utf-8" },
+  "/stream-login": { file: "stream-login.html", type: "text/html; charset=utf-8" },
   "/stream.css": { file: "stream.css", type: "text/css; charset=utf-8" },
   "/stream.js": { file: "stream.js", type: "application/javascript; charset=utf-8" },
   "/overlay/all": { file: "overlay.html", type: "text/html; charset=utf-8" },
@@ -81,18 +82,37 @@ const metaFrom = (req) => ({
   country: cleanStr(req.cf?.country || "XX", 8).toUpperCase() || "XX",
 });
 
-// Comparación constante en tiempo para proteger STREAM_KEY
-async function verifyStreamKey(req, env) {
-  const expected = String(env.STREAM_KEY || "");
-  if (!expected) return false;
-  const provided = cleanStr(req.headers.get("x-stream-key") || new URL(req.url).searchParams.get("key") || "", 128);
-  if (!provided || provided.length !== expected.length) return false;
+function getCookieValue(req, name) {
+  const cookie = req.headers.get("cookie") || "";
+  for (const part of cookie.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(rest.join("="));
+  }
+  return "";
+}
+
+function timingSafeEq(provided, expected) {
+  if (!provided || !expected || provided.length !== expected.length) return false;
   const enc = new TextEncoder();
   const a = enc.encode(provided);
   const b = enc.encode(expected);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
+}
+
+// Comparación constante en tiempo para proteger STREAM_KEY
+async function verifyStreamKey(req, env) {
+  const expected = String(env.STREAM_KEY || "");
+  if (!expected) return false;
+  const provided = cleanStr(
+    req.headers.get("x-stream-key") ||
+      new URL(req.url).searchParams.get("key") ||
+      getCookieValue(req, "mb_stream_key") ||
+      "",
+    128
+  );
+  return timingSafeEq(provided, expected);
 }
 
 async function getStreamStateRow(env) {
@@ -117,6 +137,30 @@ async function getStreamStateRow(env) {
 }
 
 async function handleStreamApi(path, req, env) {
+  if (path === "/api/stream/login" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const provided = cleanStr(p.data?.key || "", 128);
+    if (!timingSafeEq(provided, String(env.STREAM_KEY || ""))) {
+      return json({ ok: false, error: "Invalid key" }, 401);
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        ...JSON_HEADERS,
+        "set-cookie": `mb_stream_key=${encodeURIComponent(provided)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`,
+      },
+    });
+  }
+  if (path === "/api/stream/logout" && req.method === "POST") {
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        ...JSON_HEADERS,
+        "set-cookie": "mb_stream_key=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+      },
+    });
+  }
+
   const ok = await verifyStreamKey(req, env);
   if (!ok) return json({ ok: false, error: "Unauthorized" }, 401);
 
@@ -332,15 +376,19 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const upstream = await fetch(`${RAW_BASE}/${entry.file}?v=5`, { cf: { cacheTtl: 60, cacheEverything: true } });
+  const upstream = await fetch(`${RAW_BASE}/${entry.file}?v=7`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!upstream.ok) return new Response("Asset unavailable", { status: 502 });
-  return new Response(upstream.body, { headers: { "content-type": entry.type, "cache-control": "public, max-age=60" } });
+  return new Response(upstream.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
 
 export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
     try {
+      if (path === "/stream" || path === "/stream/") {
+        const authed = await verifyStreamKey(req, env);
+        return await serveAsset(authed ? "/stream" : "/stream-login");
+      }
       if (path.startsWith("/api/stream/")) return await handleStreamApi(path, req, env);
       if (path === "/api/bio" && req.method === "GET") return await handleGetBio(env);
       if (path === "/api/bio/save" && req.method === "POST") return await handleSaveBio(req, env);
