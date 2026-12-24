@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analytics · MiniBio (@koorzha)</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+  <main class="shell shell-wide">
+    <header class="analytics-header">
+      <div>
+        <a href="/" class="back-link">← Volver a MiniBio</a>
+        <h1>Analytics</h1>
+        <p class="handle">Tráfico e interacciones en tiempo real · @koorzha</p>
+      </div>
+      <div class="range-bar" role="group" aria-label="Rango de fechas">
+        <button class="range-btn" data-range="1d" type="button">24h</button>
+        <button class="range-btn" data-range="7d" type="button">7 días</button>
+        <button class="range-btn" data-range="30d" type="button">30 días</button>
+        <button class="range-btn active" data-range="all" type="button">Todo</button>
+        <button id="refresh-btn" class="range-btn" type="button" title="Actualizar">↻</button>
+      </div>
+    </header>
+
+    <!-- KPIs -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Visitas</span>
+        <strong class="kpi-value" id="kpi-views">0</strong>
+        <span class="kpi-sub" id="kpi-views-today">Hoy: 0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Clics en enlaces</span>
+        <strong class="kpi-value" id="kpi-clicks">0</strong>
+        <span class="kpi-sub" id="kpi-clicks-today">Hoy: 0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">CTR</span>
+        <strong class="kpi-value" id="kpi-ctr">0%</strong>
+        <span class="kpi-sub">Clics / Visitas</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Interacciones</span>
+        <strong class="kpi-value" id="kpi-reactions">0</strong>
+        <span class="kpi-sub">Likes y votos</span>
+      </div>
+    </section>
+
+    <!-- Gráfica diaria -->
+    <section class="panel-card">
+      <div class="panel-head">
+        <h2>Actividad diaria</h2>
+        <div class="legend">
+          <span><i class="dot dot-views"></i>Visitas</span>
+          <span><i class="dot dot-clicks"></i>Clics</span>
+        </div>
+      </div>
+      <div id="daily-chart" class="daily-chart">
+        <p class="empty-msg">Cargando gráfica…</p>
+      </div>
+    </section>
+
+    <!-- Grid 2 columnas de tablas -->
+    <div class="analytics-grid-2">
+      <section class="panel-card">
+        <div class="panel-head">
+          <h2>Top enlaces</h2>
+          <span class="grid-tag">Por clics</span>
+        </div>
+        <div id="top-links" class="bar-list">
+          <p class="empty-msg">Sin clics aún.</p>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-head">
+          <h2>Rendimiento por Grid</h2>
+          <span class="grid-tag">Tipos de bloque</span>
+        </div>
+        <div id="grid-stats" class="bar-list">
+          <p class="empty-msg">Sin datos aún.</p>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-head">
+          <h2>Origen del tráfico</h2>
+          <span class="grid-tag">Referrer / UTM</span>
+        </div>
+        <div id="referrers-list" class="bar-list">
+          <p class="empty-msg">Sin datos aún.</p>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-head">
+          <h2>Dispositivos y países</h2>
+          <span class="grid-tag">Audiencia</span>
+        </div>
+        <div id="devices-list" class="bar-list"></div>
+        <div class="divider"></div>
+        <div id="countries-list" class="chip-list"></div>
+      </section>
+    </div>
+
+    <!-- Resultados encuesta -->
+    <section class="panel-card">
+      <div class="panel-head">
+        <h2>Widget · Encuesta</h2>
+        <span class="grid-tag">Votos acumulados</span>
+      </div>
+      <div id="poll-stats" class="bar-list">
+        <p class="empty-msg">Sin votos aún.</p>
+      </div>
+    </section>
+
+    <!-- Interacciones recientes -->
+    <section class="panel-card">
+      <div class="panel-head">
+        <h2>Últimas interacciones</h2>
+        <span class="grid-tag" id="updated-at">—</span>
+      </div>
+      <div class="table-wrap">
+        <table class="recent-table">
+          <thead>
+            <tr>
+              <th>Evento</th>
+              <th>Detalle</th>
+              <th>Grid</th>
+              <th>Origen</th>
+              <th>Dispositivo</th>
+              <th>País</th>
+              <th>Hora (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="recent-body">
+            <tr><td colspan="7" class="empty-msg">Cargando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/analytics.js" defer></script>
+</body>
+</html>
