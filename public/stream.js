@@ -1,33 +1,138 @@
 (function () {
   const STORAGE_KEY = "minibio_stream_key";
-  const DEFAULT_LAYOUT = {
-    res: "1080x1920",
-    elements: {
-      alerts: { x: 50, y: 20, scale: 1, visible: true, label: "🚨 Alertas" },
-      goal: { x: 50, y: 84, scale: 1, visible: true, label: "🎯 Meta" },
-      counter: { x: 82, y: 12, scale: 1, visible: true, label: "🔢 Contador" },
-      wheel: { x: 50, y: 50, scale: 1, visible: true, label: "🎡 Ruleta" },
-      poll: { x: 50, y: 68, scale: 1, visible: true, label: "📊 Encuesta" },
-    },
+  const FIXED_WIDGETS = {
+    alerts: { x: 50, y: 18, scale: 1, visible: true, label: "📢 Alerta Rápida" },
+    goal: { x: 50, y: 86, scale: 1, visible: true, label: "🎯 Meta" },
+    counter: { x: 80, y: 12, scale: 1, visible: true, label: "🔢 Contador" },
+    wheel: { x: 50, y: 50, scale: 1, visible: true, label: "🎡 Ruleta" },
+    poll: { x: 50, y: 68, scale: 1, visible: true, label: "📊 Encuesta" },
+  };
+  const PRESET_SOUNDS = new Set([
+    "preset:chime", "preset:coin", "preset:victory", "preset:laser", "preset:pop", "preset:horn", "preset:none",
+  ]);
+  const STYLE_LABELS = {
+    neon: "✨ Neon",
+    glass: "🧊 Glass",
+    cyber: "⚡ Cyber",
+    minimal: "🖤 Minimal",
+    gaming: "🎮 Gaming",
+    gold: "👑 Gold",
   };
 
   let key = localStorage.getItem(STORAGE_KEY) || "";
-  let layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  let layout = { res: "1080x1920", elements: JSON.parse(JSON.stringify(FIXED_WIDGETS)) };
   let actions = [];
   let events = [];
-  let livePoll = { active: false, question: "¿Qué jugamos hoy?", style: "bars", options: [{ cmd: "!1", label: "Minecraft", votes: 0 }, { cmd: "!2", label: "Roblox", votes: 0 }] };
+  let livePoll = {
+    active: false,
+    question: "¿Qué jugamos hoy?",
+    style: "bars",
+    options: [
+      { cmd: "!1", label: "Minecraft", votes: 0 },
+      { cmd: "!2", label: "Roblox", votes: 0 },
+    ],
+  };
+
   let draggingEl = null;
   let selectedLayerId = null;
+  let layoutDirty = false;
   let layoutSaveTimer = null;
+  let layoutSavePromise = null;
   let miniAngle = 0;
+  let sharedAudioCtx = null;
+  let activeModalId = null;
+  let toastTimer = null;
 
   const toastEl = document.getElementById("st-toast");
   const savePill = document.getElementById("st-save-pill");
   const stageEl = document.getElementById("st-stage");
+  const stageNodesEl = document.getElementById("st-stage-nodes");
+  const stagePreviewEl = document.getElementById("st-stage-preview");
   const resSel = document.getElementById("cv-res");
 
-  const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-  const toast = (m) => { toastEl.textContent = m; toastEl.hidden = false; setTimeout(() => (toastEl.hidden = true), 1800); };
+  const esc = (s) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2100);
+  }
+
+  // Web Audio feedback & preset player
+  function getAudioCtx() {
+    if (!sharedAudioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  }
+
+  function playSynthPreset(preset) {
+    if (preset === "preset:none") return;
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const tone = (type, f1, f2, start, dur, vol) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f1, now + start);
+        if (f2) osc.frequency.exponentialRampToValueAtTime(f2, now + start + dur * 0.75);
+        g.gain.setValueAtTime(vol, now + start);
+        g.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + start);
+        osc.stop(now + start + dur);
+      };
+      if (preset === "preset:coin") {
+        tone("square", 987.77, 987.77, 0, 0.09, 0.1);
+        tone("square", 1318.51, 1318.51, 0.09, 0.3, 0.1);
+      } else if (preset === "preset:victory") {
+        tone("triangle", 523.25, 523.25, 0, 0.11, 0.13);
+        tone("triangle", 659.25, 659.25, 0.11, 0.11, 0.13);
+        tone("triangle", 783.99, 783.99, 0.22, 0.11, 0.13);
+        tone("triangle", 1046.5, 1046.5, 0.33, 0.35, 0.15);
+      } else if (preset === "preset:laser") {
+        tone("sawtooth", 1200, 140, 0, 0.28, 0.11);
+      } else if (preset === "preset:pop") {
+        tone("sine", 260, 680, 0, 0.12, 0.16);
+      } else if (preset === "preset:horn") {
+        tone("sawtooth", 349.23, 360, 0, 0.16, 0.12);
+        tone("sawtooth", 440, 452, 0.17, 0.36, 0.14);
+      } else {
+        tone("triangle", 523.25, 783.99, 0, 0.4, 0.13);
+      }
+    } catch {}
+  }
+
+  function playPreviewSound(soundUrl) {
+    if (!soundUrl) {
+      playSynthPreset("preset:chime");
+      return;
+    }
+    if (soundUrl.startsWith("preset:")) {
+      playSynthPreset(soundUrl);
+      return;
+    }
+    try {
+      const a = new Audio(soundUrl);
+      a.volume = 0.9;
+      a.play().catch(() => toast("No se pudo reproducir ese link de audio"));
+    } catch {}
+  }
 
   async function api(path, method = "GET", body) {
     const headers = { "content-type": "application/json" };
@@ -44,66 +149,143 @@
     return res.json();
   }
 
+  // Tab Manager (Single Active Panel rule)
+  document.querySelectorAll("[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tab;
+      document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("is-active", b === btn));
+      ["automation", "widgets", "polls", "connect"].forEach((id) => {
+        const panel = document.getElementById(`tab-${id}`);
+        if (panel) panel.hidden = id !== target;
+      });
+    });
+  });
+
+  // Modal Manager (Single Open Modal rule + Escape key)
+  function openModal(id) {
+    ["act-modal", "evt-modal"].forEach((m) => {
+      document.getElementById(m).hidden = m !== id;
+    });
+    activeModalId = id;
+  }
+  function closeModal(id) {
+    const el = document.getElementById(id || activeModalId);
+    if (el) el.hidden = true;
+    activeModalId = null;
+  }
+  document.querySelectorAll("[data-close]").forEach((b) =>
+    b.addEventListener("click", () => closeModal(b.dataset.close))
+  );
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activeModalId) closeModal(activeModalId);
+  });
+
+  // Unified Layout Normalization
   function mergeLayout(incoming) {
-    const base = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
-    if (incoming && typeof incoming === "object") {
-      if (typeof incoming.res === "string") base.res = incoming.res;
-      if (incoming.elements && typeof incoming.elements === "object") {
-        for (const [k, src] of Object.entries(incoming.elements)) {
-          if (!src || typeof src !== "object") continue;
-          const prev = base.elements[k] || { x: 50, y: 30, scale: 1, visible: true, label: src.label || `⚡ ${k}` };
-          base.elements[k] = {
-            x: Math.max(5, Math.min(95, Number(src.x ?? prev.x))),
-            y: Math.max(5, Math.min(95, Number(src.y ?? prev.y))),
-            scale: Math.max(0.4, Math.min(2.0, Number(src.scale ?? prev.scale))),
-            visible: src.visible !== false,
-            label: DEFAULT_LAYOUT.elements[k] ? DEFAULT_LAYOUT.elements[k].label : (src.label && !src.label.includes("??") ? src.label : prev.label),
-          };
-        }
-      }
+    const res = typeof incoming?.res === "string" ? incoming.res : layout.res || "1080x1920";
+    const srcEls = (incoming && typeof incoming.elements === "object" && incoming.elements) || {};
+    const elements = {};
+
+    for (const [k, def] of Object.entries(FIXED_WIDGETS)) {
+      const s = srcEls[k] || layout.elements[k] || {};
+      elements[k] = {
+        x: Math.max(5, Math.min(95, Number(s.x ?? def.x))),
+        y: Math.max(5, Math.min(95, Number(s.y ?? def.y))),
+        scale: Math.max(0.4, Math.min(2.0, Number(s.scale ?? def.scale))),
+        visible: s.visible !== false,
+        label: def.label,
+      };
     }
-    syncActionLayers(base);
-    return base;
+
+    actions.forEach((a, idx) => {
+      const s = srcEls[a.id] || layout.elements[a.id] || {};
+      const defY = Math.min(82, 30 + (idx % 5) * 11);
+      const defX = idx >= 5 ? 72 : 50;
+      elements[a.id] = {
+        x: Math.max(5, Math.min(95, Number(s.x ?? defX))),
+        y: Math.max(5, Math.min(95, Number(s.y ?? defY))),
+        scale: Math.max(0.4, Math.min(2.0, Number(s.scale ?? 1))),
+        visible: s.visible !== false,
+        label: `⚡ ${a.name}`,
+      };
+    });
+
+    return { res, elements };
   }
 
-  function syncActionLayers(targetLayout) {
-    const l = targetLayout || layout;
-    if (!l.elements) l.elements = {};
-    const validActionIds = new Set(actions.map((a) => a.id));
-    for (const k of Object.keys(l.elements)) {
-      if (!DEFAULT_LAYOUT.elements[k] && !validActionIds.has(k)) {
-        delete l.elements[k];
+  async function saveLayoutNow() {
+    clearTimeout(layoutSaveTimer);
+    layoutSaveTimer = null;
+    savePill.textContent = "Guardando…";
+    layoutSavePromise = (async () => {
+      try {
+        const d = await api("/api/stream/layout", "POST", { layout });
+        if (d.ok) {
+          layoutDirty = false;
+          savePill.textContent = "✓ Guardado";
+        }
+      } catch {
+        savePill.textContent = "Reintentando…";
+      } finally {
+        layoutSavePromise = null;
       }
-    }
-    actions.forEach((a, idx) => {
-      if (!l.elements[a.id]) {
-        l.elements[a.id] = {
-          x: 50,
-          y: Math.min(82, 28 + idx * 12),
-          scale: 1,
-          visible: true,
-          label: `⚡ ${a.name}`,
-        };
-      } else {
-        l.elements[a.id].label = `⚡ ${a.name}`;
-      }
-    });
+    })();
+    return layoutSavePromise;
   }
 
   function debouncedSaveLayout() {
+    layoutDirty = true;
     savePill.textContent = "Guardando…";
     clearTimeout(layoutSaveTimer);
-    layoutSaveTimer = setTimeout(async () => {
-      try {
-        const d = await api("/api/stream/layout", "POST", { layout });
-        if (d.ok) savePill.textContent = "Guardado ✓";
-      } catch {}
-    }, 380);
+    layoutSaveTimer = setTimeout(() => {
+      saveLayoutNow();
+    }, 320);
+  }
+
+  async function flushLayoutSave() {
+    if (layoutSaveTimer || layoutDirty) {
+      await saveLayoutNow();
+    } else if (layoutSavePromise) {
+      await layoutSavePromise;
+    }
+  }
+
+  // Live Mini-Preview directly on #st-stage at the exact layer (x%, y%)
+  function showCanvasLivePreview(layerId, opts) {
+    const cfg = layout.elements[layerId] || FIXED_WIDGETS.alerts;
+    if (!cfg) return;
+    const old = stagePreviewEl.querySelector(`[data-pv-for="${CSS.escape(layerId)}"]`);
+    if (old) old.remove();
+
+    const node = document.createElement("div");
+    node.className = "st-live-pv-node";
+    node.dataset.pvFor = layerId;
+    node.style.left = `${cfg.x}%`;
+    node.style.top = `${cfg.y}%`;
+
+    const style = opts.style || "neon";
+    const scaleFactor = Math.max(0.55, Math.min(1.4, Number(cfg.scale || 1) * 0.85));
+    let media = "";
+    if (opts.video_url) {
+      media = `<video src="${esc(opts.video_url)}" autoplay muted playsinline></video>`;
+    } else if (opts.image_url) {
+      media = `<img src="${esc(opts.image_url)}" alt="" />`;
+    }
+    const titleHtml = opts.title ? `<strong>${esc(opts.title)}</strong>` : "";
+    const msgHtml = opts.message ? `<span>${esc(opts.message)}</span>` : "";
+
+    node.innerHTML = `<div class="pv-alert style-${esc(style)}" style="transform:scale(${scaleFactor.toFixed(2)})">${media}${titleHtml}${msgHtml}</div>`;
+    stagePreviewEl.appendChild(node);
+
+    const durMs = Math.min(5500, Math.max(2200, Number(opts.duration || 4) * 750));
+    setTimeout(() => {
+      node.remove();
+    }, durMs);
   }
 
   function applyNodeStyle(id) {
     const cfg = layout.elements[id];
-    const node = stageEl.querySelector(`[data-el="${id}"]`);
+    const node = stageNodesEl.querySelector(`[data-el="${CSS.escape(id)}"]`);
     if (!node || !cfg) return;
     node.style.left = `${cfg.x}%`;
     node.style.top = `${cfg.y}%`;
@@ -112,12 +294,62 @@
     node.classList.toggle("is-selected", selectedLayerId === id);
   }
 
+  function updateSelectedBar() {
+    const titleEl = document.getElementById("st-sel-name");
+    const actBox = document.getElementById("st-sel-actions");
+    const cfg = selectedLayerId ? layout.elements[selectedLayerId] : null;
+    if (!cfg) {
+      titleEl.textContent = "Haz clic o arrastra una capa para ajustarla";
+      actBox.innerHTML = "";
+      return;
+    }
+    const isAction = !FIXED_WIDGETS[selectedLayerId];
+    titleEl.textContent = `${cfg.label} · ${Math.round(cfg.x)}%, ${Math.round(cfg.y)}% (${Math.round(cfg.scale * 100)}%)`;
+    actBox.innerHTML = `
+      ${isAction ? `<button type="button" class="st-btn-mini" id="sel-play-btn" title="Probar en esta posición">▶ Probar</button>` : ""}
+      ${isAction ? `<button type="button" class="st-btn-mini" id="sel-edit-btn" title="Editar acción">✎</button>` : ""}
+      <button type="button" class="st-btn-mini" id="sel-center-btn" title="Centrar en pantalla">⌖ Centrar</button>
+    `;
+    const centerBtn = document.getElementById("sel-center-btn");
+    if (centerBtn) {
+      centerBtn.onclick = () => {
+        cfg.x = 50;
+        cfg.y = 50;
+        renderCanvas();
+        renderActions();
+        debouncedSaveLayout();
+      };
+    }
+    const playBtn = document.getElementById("sel-play-btn");
+    if (playBtn) playBtn.onclick = () => triggerActionTest(selectedLayerId);
+    const editBtn = document.getElementById("sel-edit-btn");
+    if (editBtn) {
+      editBtn.onclick = () => {
+        const a = actions.find((x) => x.id === selectedLayerId);
+        if (a) openActionModal(a);
+      };
+    }
+  }
+
+  function selectLayer(id, scrollStage) {
+    selectedLayerId = id;
+    stageNodesEl.querySelectorAll(".st-draggable").forEach((n) =>
+      n.classList.toggle("is-selected", n.dataset.el === id)
+    );
+    document.querySelectorAll("[data-layer-row]").forEach((r) =>
+      r.classList.toggle("is-active", r.dataset.layerRow === id)
+    );
+    updateSelectedBar();
+    if (scrollStage) {
+      stageEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
   function bindStageDrag() {
-    stageEl.querySelectorAll(".st-draggable").forEach((node) => {
+    stageNodesEl.querySelectorAll(".st-draggable").forEach((node) => {
       node.addEventListener("pointerdown", (e) => {
         draggingEl = node.dataset.el;
-        selectedLayerId = draggingEl;
-        stageEl.querySelectorAll(".st-draggable").forEach((n) => n.classList.toggle("is-selected", n.dataset.el === selectedLayerId));
+        selectLayer(draggingEl, false);
         node.setPointerCapture(e.pointerId);
       });
       node.addEventListener("pointermove", (e) => {
@@ -128,8 +360,9 @@
         layout.elements[draggingEl].x = Number(x.toFixed(1));
         layout.elements[draggingEl].y = Number(y.toFixed(1));
         applyNodeStyle(draggingEl);
-        const coord = document.querySelector(`[data-coord="${draggingEl}"]`);
+        const coord = document.querySelector(`[data-coord="${CSS.escape(draggingEl)}"]`);
         if (coord) coord.textContent = `${Math.round(x)}%, ${Math.round(y)}%`;
+        updateSelectedBar();
       });
       node.addEventListener("pointerup", () => {
         if (!draggingEl) return;
@@ -137,72 +370,99 @@
         renderActions();
         debouncedSaveLayout();
       });
+      node.addEventListener("dblclick", () => {
+        const id = node.dataset.el;
+        const a = actions.find((x) => x.id === id);
+        if (a) openActionModal(a);
+      });
     });
   }
 
+  function buildLayerRowHtml(id, cfg, isAction) {
+    return `
+      <div class="st-layer-row${selectedLayerId === id ? " is-active" : ""}" data-layer-row="${esc(id)}">
+        <div class="st-layer-top">
+          <div class="st-layer-name">
+            <input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""} title="Mostrar u ocultar en el stream" />
+            <span>${esc(cfg.label)}</span>
+          </div>
+          <div class="st-layer-meta">
+            <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
+            ${isAction ? `<button type="button" class="st-btn-mini" data-layer-test="${esc(id)}" title="Probar aquí">▶</button>` : ""}
+          </div>
+        </div>
+        <div class="st-layer-scale-row">
+          <span data-scl-lbl="${esc(id)}">Escala ${Math.round(cfg.scale * 100)}%</span>
+          <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" />
+        </div>
+      </div>`;
+  }
+
   function renderCanvas() {
-    syncActionLayers(layout);
+    layout = mergeLayout(layout);
     stageEl.dataset.res = layout.res || "1080x1920";
     resSel.value = layout.res || "1080x1920";
 
-    stageEl.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => {
-      const isAction = !DEFAULT_LAYOUT.elements[id];
-      return `<div class="st-draggable${isAction ? " is-action" : ""}${selectedLayerId === id ? " is-selected" : ""}" data-el="${esc(id)}"><span class="dg-tag">${esc(cfg.label)}</span></div>`;
-    }).join("");
+    stageNodesEl.innerHTML = Object.entries(layout.elements)
+      .map(([id, cfg]) => {
+        const isAction = !FIXED_WIDGETS[id];
+        return `<div class="st-draggable${isAction ? " is-action" : ""}${selectedLayerId === id ? " is-selected" : ""}" data-el="${esc(id)}">${esc(cfg.label)}</div>`;
+      })
+      .join("");
+
     for (const id of Object.keys(layout.elements)) applyNodeStyle(id);
     bindStageDrag();
 
-    const layers = document.getElementById("st-layers");
-    layers.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => {
-      const isAction = !DEFAULT_LAYOUT.elements[id];
-      const delBtn = isAction ? `<button type="button" class="st-ic-btn st-ic-del" style="width:22px;height:22px;font-size:.7rem" data-layer-del="${esc(id)}" title="Eliminar acción">🗑</button>` : "";
-      return `
-      <div class="st-layer-row" data-layer-row="${esc(id)}">
-        <div class="st-layer-top">
-          <label><input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""}/> ${esc(cfg.label)}</label>
-          <div style="display:flex;align-items:center;gap:.35rem">
-            <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
-            ${delBtn}
-          </div>
-        </div>
-        <label class="st-hint">Tamaño: <strong data-scl-lbl="${esc(id)}">${Math.round(cfg.scale * 100)}%</strong></label>
-        <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" />
-      </div>`;
-    }).join("");
+    const actContainer = document.getElementById("st-layers-actions");
+    const widContainer = document.getElementById("st-layers-widgets");
 
-    layers.querySelectorAll("[data-layer-del]").forEach((btn) => btn.addEventListener("click", async () => {
-      const delId = btn.dataset.layerDel;
-      const d = await api("/api/stream/actions/delete", "POST", { id: delId });
-      if (d.ok) {
-        actions = d.actions;
-        delete layout.elements[delId];
-        renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout();
-        toast("Capa eliminada");
-      }
-    }));
+    const actionEntries = actions
+      .map((a) => [a.id, layout.elements[a.id]])
+      .filter(([, cfg]) => Boolean(cfg));
+    const widgetEntries = Object.keys(FIXED_WIDGETS)
+      .map((k) => [k, layout.elements[k]])
+      .filter(([, cfg]) => Boolean(cfg));
 
-    layers.querySelectorAll("[data-vis]").forEach((cb) => cb.addEventListener("change", () => {
-      layout.elements[cb.dataset.vis].visible = cb.checked;
-      applyNodeStyle(cb.dataset.vis);
-      debouncedSaveLayout();
-    }));
+    actContainer.innerHTML = actionEntries.length
+      ? actionEntries.map(([id, cfg]) => buildLayerRowHtml(id, cfg, true)).join("")
+      : `<div class="st-hint" style="padding:.35rem 0">Sin acciones aún. Crea una con "+ Acción".</div>`;
 
-    layers.querySelectorAll("[data-scl]").forEach((rng) => rng.addEventListener("input", () => {
-      const id = rng.dataset.scl;
-      const val = Number(rng.value);
-      layout.elements[id].scale = val;
-      const lbl = layers.querySelector(`[data-scl-lbl="${id}"]`);
-      if (lbl) lbl.textContent = `${Math.round(val * 100)}%`;
-      applyNodeStyle(id);
-      debouncedSaveLayout();
-    }));
-  }
+    widContainer.innerHTML = widgetEntries.map(([id, cfg]) => buildLayerRowHtml(id, cfg, false)).join("");
 
-  function focusLayerOnCanvas(id) {
-    selectedLayerId = id;
-    stageEl.querySelectorAll(".st-draggable").forEach((n) => n.classList.toggle("is-selected", n.dataset.el === id));
-    stageEl.scrollIntoView({ behavior: "smooth", block: "center" });
-    toast("Capa seleccionada en el lienzo 📍");
+    [actContainer, widContainer].forEach((box) => {
+      box.querySelectorAll("[data-layer-row]").forEach((row) => {
+        row.addEventListener("click", (e) => {
+          if (e.target.closest("input, button")) return;
+          selectLayer(row.dataset.layerRow, false);
+        });
+      });
+      box.querySelectorAll("[data-vis]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const id = cb.dataset.vis;
+          layout.elements[id].visible = cb.checked;
+          applyNodeStyle(id);
+          debouncedSaveLayout();
+        });
+      });
+      box.querySelectorAll("[data-scl]").forEach((rng) => {
+        rng.addEventListener("input", () => {
+          const id = rng.dataset.scl;
+          const val = Number(rng.value);
+          layout.elements[id].scale = val;
+          const lbl = box.querySelector(`[data-scl-lbl="${CSS.escape(id)}"]`);
+          if (lbl) lbl.textContent = `Escala ${Math.round(val * 100)}%`;
+          applyNodeStyle(id);
+          updateSelectedBar();
+          renderActions();
+          debouncedSaveLayout();
+        });
+      });
+      box.querySelectorAll("[data-layer-test]").forEach((btn) => {
+        btn.addEventListener("click", () => triggerActionTest(btn.dataset.layerTest));
+      });
+    });
+
+    updateSelectedBar();
   }
 
   resSel.addEventListener("change", () => {
@@ -212,160 +472,369 @@
   });
 
   document.getElementById("cv-save-btn").addEventListener("click", async () => {
-    savePill.textContent = "Guardando…";
-    const d = await api("/api/stream/layout", "POST", { layout });
-    if (d.ok) {
-      layout = mergeLayout(d.state.layout);
-      renderCanvas();
-      savePill.textContent = "Posiciones guardadas ✓";
-      toast("Layout guardado en vivo ✓");
-    }
+    await saveLayoutNow();
+    toast("Posiciones guardadas ✓");
   });
 
-  // Mini wheel preview SVG
+  // Flush layout FIRST, then fire Action test on server AND render live mini-preview at its exact (x%, y%)
+  async function triggerActionTest(actionId) {
+    const act = actions.find((a) => a.id === actionId);
+    if (!act) return;
+    selectLayer(actionId, false);
+    await flushLayoutSave();
+    const d = await api("/api/stream/actions/test", "POST", { id: actionId, user: "Koorzha" });
+    if (d.ok) {
+      const pl = d.result?.payload || {};
+      showCanvasLivePreview(actionId, {
+        title: pl.title ?? act.alert_title,
+        message: pl.message ?? act.alert_msg,
+        style: act.style || "neon",
+        image_url: act.image_url,
+        video_url: act.video_url,
+        duration: act.duration,
+      });
+      playPreviewSound(act.sound_url);
+      if (act.spin_wheel && d.state?.wheel_last_prize) {
+        spinMiniWheel(d.state.wheel_prizes || ["Premio"], d.state.wheel_last_prize);
+      }
+      renderStateNumbersOnly(d.state);
+      const pos = layout.elements[actionId];
+      toast(`▶ "${act.name}" en (${Math.round(pos?.x ?? 50)}%, ${Math.round(pos?.y ?? 35)}%)`);
+    }
+  }
+
+  // Mini Wheel SVG & WAAPI Smooth Spin
   function renderMiniWheel(prizes) {
-    const colors = ["#9333ea","#06b6d4","#ec4899","#f59e0b","#10b981","#6366f1","#f43f5e","#0ea5e9"];
+    const colors = ["#9333ea", "#06b6d4", "#ec4899", "#f59e0b", "#10b981", "#6366f1", "#f43f5e", "#0ea5e9"];
     const arr = prizes.length >= 2 ? prizes : ["Saludo", "VIP"];
-    const n = arr.length, step = 360 / n;
+    const n = arr.length;
+    const step = 360 / n;
     let p = "";
     for (let i = 0; i < n; i++) {
-      const a1 = ((i * step - 90) * Math.PI) / 180, a2 = (((i + 1) * step - 90) * Math.PI) / 180;
-      const x1 = 100 + 95 * Math.cos(a1), y1 = 100 + 95 * Math.sin(a1), x2 = 100 + 95 * Math.cos(a2), y2 = 100 + 95 * Math.sin(a2);
-      p += `<path d="M100,100 L${x1.toFixed(1)},${y1.toFixed(1)} A95,95 0 ${step>180?1:0},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${colors[i%colors.length]}" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>`;
+      const a1 = ((i * step - 90) * Math.PI) / 180;
+      const a2 = (((i + 1) * step - 90) * Math.PI) / 180;
+      const x1 = 100 + 95 * Math.cos(a1);
+      const y1 = 100 + 95 * Math.sin(a1);
+      const x2 = 100 + 95 * Math.cos(a2);
+      const y2 = 100 + 95 * Math.sin(a2);
+      p += `<path d="M100,100 L${x1.toFixed(1)},${y1.toFixed(1)} A95,95 0 ${step > 180 ? 1 : 0},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${colors[i % colors.length]}" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>`;
     }
-    document.getElementById("st-mini-rotor").innerHTML = `<svg viewBox="0 0 200 200" style="width:100%;height:100%">${p}<circle cx="100" cy="100" r="14" fill="#0d0718" stroke="#fff" stroke-width="2"/></svg>`;
+    const rotor = document.getElementById("st-mini-rotor");
+    if (rotor) {
+      rotor.innerHTML = `<svg viewBox="0 0 200 200" style="width:100%;height:100%">${p}<circle cx="100" cy="100" r="14" fill="#0d0718" stroke="#fff" stroke-width="2"/></svg>`;
+    }
   }
 
   function spinMiniWheel(prizes, winner) {
     const rotor = document.getElementById("st-mini-rotor");
+    if (!rotor) return;
     const idx = Math.max(0, prizes.indexOf(winner));
     const step = 360 / Math.max(prizes.length, 1);
     const targetMod = (360 - (idx + 0.5) * step + 360) % 360;
-    const base = miniAngle % 360;
-    miniAngle += 1440 + ((targetMod - base + 360) % 360);
-    rotor.style.transform = `rotate(${miniAngle}deg)`;
+    const startDeg = miniAngle % 360;
+    const targetDeg = startDeg + 1440 + ((targetMod - startDeg + 360) % 360);
+    miniAngle = targetDeg;
+    rotor.animate(
+      [{ transform: `rotate(${startDeg}deg)` }, { transform: `rotate(${targetDeg}deg)` }],
+      { duration: 3600, easing: "cubic-bezier(0.12, 0.85, 0.22, 1)", fill: "forwards" }
+    );
+    showCanvasLivePreview("wheel", {
+      title: "🎡 Girando Ruleta…",
+      message: `Premio: ${winner}`,
+      style: "gold",
+      duration: 4,
+    });
   }
 
-  // Render TikFinity Actions Table
+  // Render Actions Cards
   function renderActions() {
+    document.getElementById("act-count-badge").textContent = String(actions.length);
     const q = (document.getElementById("act-search").value || "").toLowerCase();
-    const body = document.getElementById("act-tbody");
-    const filtered = actions.filter((a) => !q || a.name.toLowerCase().includes(q) || (a.alert_title || "").toLowerCase().includes(q));
+    const box = document.getElementById("act-list");
+    const filtered = actions.filter(
+      (a) =>
+        !q ||
+        a.name.toLowerCase().includes(q) ||
+        (a.alert_title || "").toLowerCase().includes(q) ||
+        (a.alert_msg || "").toLowerCase().includes(q)
+    );
     if (!filtered.length) {
-      body.innerHTML = `<tr><td colspan="11" style="text-align:center;color:#9aa0b4;padding:1rem">Sin acciones todavía.</td></tr>`;
+      box.innerHTML = `<div class="st-empty">No hay acciones que coincidan. Crea una con <strong>+ Nueva Acción</strong>.</div>`;
       return;
     }
-    body.innerHTML = filtered.map((a) => {
-      const pos = layout.elements[a.id];
-      const effects = [];
-      if (Number(a.points_delta || 0) !== 0) effects.push(`🎯 ${a.points_delta > 0 ? "+" : ""}${a.points_delta}`);
-      if (Number(a.counter_delta || 0) !== 0) effects.push(`🔢 ${a.counter_delta > 0 ? "+" : ""}${a.counter_delta}`);
-      if (a.spin_wheel) effects.push("🎡 Ruleta");
-      if (a.video_url) effects.push(`Video: ${a.video_url.split("/").pop()}`);
-      else if (a.alert_title) effects.push(a.alert_title);
-      if (pos) effects.push(`(${Math.round(pos.x)}%, ${Math.round(pos.y)}%)`);
-      const desc = effects.join(" · ") || "Alerta";
-      return `
-        <tr>
-          <td>
-            <button class="st-ic-btn st-ic-play" title="Probar" data-act-test="${esc(a.id)}">▶</button>
-            <button class="st-ic-btn" title="Ubicar en pantalla" data-act-loc="${esc(a.id)}">📍</button>
-            <button class="st-ic-btn" title="Editar" data-act-edit="${esc(a.id)}">✎</button>
-            <button class="st-ic-btn" title="Duplicar" data-act-dup="${esc(a.id)}">⧉</button>
-            <button class="st-ic-btn st-ic-del" title="Eliminar" data-act-del="${esc(a.id)}">🗑</button>
-          </td>
-          <td><strong>${esc(a.name)}</strong></td>
-          <td>${esc(a.screen)}</td>
-          <td>${Number(a.duration)}</td>
-          <td>${Number(a.points_delta || 0)}</td>
-          <td>${esc(a.anim)}</td>
-          <td class="${a.image_url ? "st-badge-on" : "st-badge-off"}">${a.image_url ? "✓" : "—"}</td>
-          <td class="${a.sound_url ? "st-badge-on" : "st-badge-off"}">${a.sound_url ? "✓" : "—"}</td>
-          <td class="${a.video_url ? "st-badge-on" : "st-badge-off"}">${a.video_url ? "✓" : "—"}</td>
-          <td class="${a.spin_wheel ? "st-badge-on" : "st-badge-off"}">${a.spin_wheel ? "✓" : "—"}</td>
-          <td style="color:#cbd5e1">${esc(desc)}</td>
-        </tr>`;
-    }).join("");
 
-    body.querySelectorAll("[data-act-test]").forEach((b) => b.addEventListener("click", async () => {
-      const d = await api("/api/stream/actions/test", "POST", { id: b.dataset.actTest, user: "KoorzhaTest" });
-      if (d.ok) { renderState(d.state); toast("Acción disparada en pantalla ▶"); }
-    }));
-    body.querySelectorAll("[data-act-loc]").forEach((b) => b.addEventListener("click", () => focusLayerOnCanvas(b.dataset.actLoc)));
-    body.querySelectorAll("[data-act-edit]").forEach((b) => b.addEventListener("click", () => {
-      const a = actions.find((x) => x.id === b.dataset.actEdit);
-      if (a) openActionModal(a);
-    }));
-    body.querySelectorAll("[data-act-dup]").forEach((b) => b.addEventListener("click", async () => {
-      const a = actions.find((x) => x.id === b.dataset.actDup);
-      if (!a) return;
-      const copy = { ...a, id: `act_${Date.now().toString(36)}`, name: `${a.name}_copia` };
-      const d = await api("/api/stream/actions/save", "POST", copy);
-      if (d.ok) { actions = d.actions; renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout(); toast("Acción duplicada"); }
-    }));
-    body.querySelectorAll("[data-act-del]").forEach((b) => b.addEventListener("click", async () => {
-      const delId = b.dataset.actDel;
-      const d = await api("/api/stream/actions/delete", "POST", { id: delId });
-      if (d.ok) {
-        actions = d.actions;
-        delete layout.elements[delId];
-        if (selectedLayerId === delId) selectedLayerId = null;
-        renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout();
-        toast("Acción eliminada");
-      }
-    }));
+    box.innerHTML = filtered
+      .map((a) => {
+        const pos = layout.elements[a.id] || { x: 50, y: 35, scale: 1 };
+        const tags = [
+          `<span class="st-tag pos" data-act-loc="${esc(a.id)}" title="Clic para resaltar en la pantalla">📍 ${Math.round(pos.x)}%, ${Math.round(pos.y)}% · ${Math.round((pos.scale || 1) * 100)}%</span>`,
+          `<span class="st-tag style">${esc(STYLE_LABELS[a.style] || a.style || "Neon")}</span>`,
+          `<span class="st-tag">⏱ ${Number(a.duration)}s · ${esc(a.anim)}</span>`,
+        ];
+        if (a.sound_url && a.sound_url !== "preset:none") {
+          const isCustom = !a.sound_url.startsWith("preset:");
+          tags.push(`<span class="st-tag media">🔊 ${isCustom ? "MP3 propio" : a.sound_url.replace("preset:", "")}</span>`);
+        }
+        if (a.video_url) tags.push(`<span class="st-tag media">🎬 Video</span>`);
+        if (a.image_url) tags.push(`<span class="st-tag media">🖼 Imagen</span>`);
+        if (a.spin_wheel) tags.push(`<span class="st-tag warn">🎡 Ruleta</span>`);
+        if (Number(a.points_delta || 0) !== 0)
+          tags.push(`<span class="st-tag">🎯 ${a.points_delta > 0 ? "+" : ""}${a.points_delta}</span>`);
+        if (Number(a.counter_delta || 0) !== 0)
+          tags.push(`<span class="st-tag">🔢 ${a.counter_delta > 0 ? "+" : ""}${a.counter_delta}</span>`);
+
+        const subtitle = a.alert_title
+          ? `${a.alert_title}${a.alert_msg ? ` — ${a.alert_msg}` : ""}`
+          : a.video_url
+          ? `Reproduce video: ${a.video_url.split("/").pop()}`
+          : "Alerta visual";
+
+        return `
+          <div class="st-item-row${a.enabled ? "" : " is-disabled"}">
+            <div class="st-item-main">
+              <div class="st-item-title">
+                <span>⚡ ${esc(a.name)}</span>
+                ${!a.enabled ? `<span class="st-tag">Pausada</span>` : ""}
+              </div>
+              <div class="st-item-sub">${esc(subtitle)}</div>
+              <div class="st-tags-row">${tags.join("")}</div>
+            </div>
+            <div class="st-item-controls">
+              <button type="button" class="st-ic-btn st-ic-play" data-act-test="${esc(a.id)}" title="Probar en su posición">▶ Probar</button>
+              <button type="button" class="st-ic-btn" data-act-loc="${esc(a.id)}" title="Ubicar en pantalla">📍</button>
+              <button type="button" class="st-ic-btn" data-act-edit="${esc(a.id)}" title="Editar">✎</button>
+              <button type="button" class="st-ic-btn" data-act-dup="${esc(a.id)}" title="Duplicar">⧉</button>
+              <button type="button" class="st-ic-btn st-ic-del" data-act-del="${esc(a.id)}" title="Eliminar">🗑</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    box.querySelectorAll("[data-act-test]").forEach((b) =>
+      b.addEventListener("click", () => triggerActionTest(b.dataset.actTest))
+    );
+    box.querySelectorAll("[data-act-loc]").forEach((b) =>
+      b.addEventListener("click", () => {
+        selectLayer(b.dataset.actLoc, true);
+        toast("Capa resaltada en la pantalla 📍");
+      })
+    );
+    box.querySelectorAll("[data-act-edit]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const a = actions.find((x) => x.id === b.dataset.actEdit);
+        if (a) openActionModal(a);
+      })
+    );
+    box.querySelectorAll("[data-act-dup]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const a = actions.find((x) => x.id === b.dataset.actDup);
+        if (!a) return;
+        await flushLayoutSave();
+        const copy = { ...a, id: `act_${Date.now().toString(36)}`, name: `${a.name}_2` };
+        const d = await api("/api/stream/actions/save", "POST", copy);
+        if (d.ok) {
+          actions = d.actions;
+          if (d.state?.layout) layout = mergeLayout(d.state.layout);
+          renderCanvas();
+          renderActions();
+          renderEvents();
+          toast("Acción duplicada ✓");
+        }
+      })
+    );
+    box.querySelectorAll("[data-act-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const delId = b.dataset.actDel;
+        const d = await api("/api/stream/actions/delete", "POST", { id: delId });
+        if (d.ok) {
+          actions = d.actions;
+          delete layout.elements[delId];
+          if (selectedLayerId === delId) selectedLayerId = null;
+          if (d.state?.layout) layout = mergeLayout(d.state.layout);
+          renderCanvas();
+          renderActions();
+          renderEvents();
+          toast("Acción eliminada");
+        }
+      })
+    );
   }
 
-  // Render TikFinity Events Table
+  // Render Events Cards
   function renderEvents() {
+    document.getElementById("evt-count-badge").textContent = String(events.length);
     const q = (document.getElementById("evt-search").value || "").toLowerCase();
-    const body = document.getElementById("evt-tbody");
-    const filtered = events.filter((e) => !q || e.trigger_label.toLowerCase().includes(q) || e.target_user.toLowerCase().includes(q));
+    const box = document.getElementById("evt-list");
+    const filtered = events.filter(
+      (e) =>
+        !q ||
+        e.trigger_label.toLowerCase().includes(q) ||
+        e.target_user.toLowerCase().includes(q)
+    );
     if (!filtered.length) {
-      body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#9aa0b4;padding:1rem">Sin eventos todavía.</td></tr>`;
+      box.innerHTML = `<div class="st-empty">Sin eventos configurados. Crea uno con <strong>+ Nuevo Evento</strong>.</div>`;
       return;
     }
-    body.innerHTML = filtered.map((e) => {
-      const names = (e.action_ids || []).map((id) => actions.find((a) => a.id === id)?.name || id).join(", ") || "—";
-      return `
-        <tr>
-          <td>
-            <button class="st-ic-btn st-ic-play" title="Simular evento" data-evt-sim="${esc(e.trigger_type)}">⚡</button>
-            <button class="st-ic-btn" title="Editar" data-evt-edit="${esc(e.id)}">✎</button>
-            <button class="st-ic-btn st-ic-del" title="Eliminar" data-evt-del="${esc(e.id)}">🗑</button>
-          </td>
-          <td><input type="checkbox" ${e.active ? "checked" : ""} data-evt-tog="${esc(e.id)}" /></td>
-          <td>${esc(e.target_user)}</td>
-          <td><strong>${esc(e.trigger_label)}</strong></td>
-          <td style="color:#67e8f9">${esc(names)}</td>
-        </tr>`;
-    }).join("");
 
-    body.querySelectorAll("[data-evt-sim]").forEach((b) => b.addEventListener("click", async () => {
-      const d = await api("/api/stream/trigger", "POST", { trigger_type: b.dataset.evtSim, user: "ViewerDemo" });
-      if (d.ok) { renderState(d.state); toast(`Ejecutadas: ${d.executed_actions.join(", ") || "ninguna"}`); }
-    }));
-    body.querySelectorAll("[data-evt-edit]").forEach((b) => b.addEventListener("click", () => {
-      const e = events.find((x) => x.id === b.dataset.evtEdit);
-      if (e) openEventModal(e);
-    }));
-    body.querySelectorAll("[data-evt-del]").forEach((b) => b.addEventListener("click", async () => {
-      const d = await api("/api/stream/events/delete", "POST", { id: b.dataset.evtDel });
-      if (d.ok) { events = d.events; renderEvents(); toast("Evento eliminado"); }
-    }));
-    body.querySelectorAll("[data-evt-tog]").forEach((cb) => cb.addEventListener("change", async () => {
-      const e = events.find((x) => x.id === cb.dataset.evtTog);
-      if (!e) return;
-      e.active = cb.checked ? 1 : 0;
-      await api("/api/stream/events/save", "POST", e);
-      toast(e.active ? "Evento activado" : "Evento pausado");
-    }));
+    box.innerHTML = filtered
+      .map((e) => {
+        const linked = (e.action_ids || [])
+          .map((id) => actions.find((a) => a.id === id))
+          .filter(Boolean);
+        const chips = linked.length
+          ? linked.map((a) => `<span class="st-tag style">⚡ ${esc(a.name)}</span>`).join("")
+          : `<span class="st-tag warn">Sin acción asignada</span>`;
+
+        return `
+          <div class="st-item-row${e.active ? "" : " is-disabled"}">
+            <div class="st-item-main">
+              <div class="st-item-title">
+                <span>${esc(e.trigger_label)}</span>
+                <span class="st-tag">👤 ${esc(e.target_user)}</span>
+              </div>
+              <div class="st-tags-row">
+                <span class="st-hint">Dispara:</span> ${chips}
+              </div>
+            </div>
+            <div class="st-item-controls">
+              <label class="st-chk-pill" style="padding:.25rem .5rem" title="Activar o pausar">
+                <input type="checkbox" ${e.active ? "checked" : ""} data-evt-tog="${esc(e.id)}" /> Activo
+              </label>
+              <button type="button" class="st-ic-btn st-ic-play" data-evt-sim="${esc(e.trigger_type)}" title="Simular evento ahora">⚡ Simular</button>
+              <button type="button" class="st-ic-btn" data-evt-edit="${esc(e.id)}" title="Editar">✎</button>
+              <button type="button" class="st-ic-btn st-ic-del" data-evt-del="${esc(e.id)}" title="Eliminar">🗑</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    box.querySelectorAll("[data-evt-sim]").forEach((b) =>
+      b.addEventListener("click", () => simulateTrigger(b.dataset.evtSim))
+    );
+    box.querySelectorAll("[data-evt-edit]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const ev = events.find((x) => x.id === b.dataset.evtEdit);
+        if (ev) openEventModal(ev);
+      })
+    );
+    box.querySelectorAll("[data-evt-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const d = await api("/api/stream/events/delete", "POST", { id: b.dataset.evtDel });
+        if (d.ok) {
+          events = d.events;
+          renderEvents();
+          toast("Evento eliminado");
+        }
+      })
+    );
+    box.querySelectorAll("[data-evt-tog]").forEach((cb) =>
+      cb.addEventListener("change", async () => {
+        const ev = events.find((x) => x.id === cb.dataset.evtTog);
+        if (!ev) return;
+        ev.active = cb.checked ? 1 : 0;
+        const d = await api("/api/stream/events/save", "POST", ev);
+        if (d.ok) {
+          events = d.events;
+          renderEvents();
+          toast(ev.active ? "Evento activado ✓" : "Evento en pausa");
+        }
+      })
+    );
   }
 
-  // Modals
-  const openM = (id) => (document.getElementById(id).hidden = false);
-  const closeM = (id) => (document.getElementById(id).hidden = true);
-  document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => closeM(b.dataset.close)));
+  async function simulateTrigger(triggerType) {
+    await flushLayoutSave();
+    const d = await api("/api/stream/trigger", "POST", {
+      trigger_type: triggerType,
+      user: "ViewerDemo",
+      gift: triggerType,
+    });
+    if (d.ok) {
+      renderStateNumbersOnly(d.state);
+      // Show live previews on canvas for every matched action
+      const matching = events.filter((e) => e.active === 1 && e.trigger_type === triggerType);
+      let playedSound = false;
+      for (const ev of matching) {
+        for (const aid of ev.action_ids || []) {
+          const act = actions.find((a) => a.id === aid && a.enabled);
+          if (act) {
+            showCanvasLivePreview(act.id, {
+              title: (act.alert_title || `⚡ ${act.name}`).replaceAll("{user}", "ViewerDemo"),
+              message: (act.alert_msg || "").replaceAll("{user}", "ViewerDemo"),
+              style: act.style || "neon",
+              image_url: act.image_url,
+              video_url: act.video_url,
+              duration: act.duration,
+            });
+            if (!playedSound) {
+              playPreviewSound(act.sound_url);
+              playedSound = true;
+            }
+          }
+        }
+      }
+      toast(
+        d.executed_actions?.length
+          ? `⚡ Disparadas: ${d.executed_actions.join(", ")}`
+          : "Sin acciones activas para ese evento"
+      );
+    }
+  }
+
+  // Action Modal + Live Preview + MyInstants Audio Resolver
+  function updateActionModalPreview() {
+    const style = document.getElementById("af-style").value || "neon";
+    const name = document.getElementById("af-name").value.trim() || "acción";
+    const rawTitle = document.getElementById("af-title").value.trim() || `⚡ ${name}`;
+    const rawMsg = document.getElementById("af-msg").value.trim();
+    const pv = document.getElementById("af-live-preview");
+    pv.className = `pv-alert style-${style}`;
+    document.getElementById("af-pv-title").textContent = rawTitle
+      .replaceAll("{user}", "Koorzha")
+      .replaceAll("{gift}", name);
+    const msgEl = document.getElementById("af-pv-msg");
+    msgEl.textContent = rawMsg.replaceAll("{user}", "Koorzha").replaceAll("{gift}", name);
+    msgEl.hidden = !rawMsg;
+  }
+
+  function syncAudioModeUi() {
+    const mode = document.getElementById("af-sound-mode").value;
+    document.getElementById("af-sound-url-wrap").hidden = mode !== "custom";
+  }
+
+  ["af-style", "af-anim", "af-name", "af-title", "af-msg"].forEach((id) => {
+    const el = document.getElementById(id);
+    el.addEventListener("input", updateActionModalPreview);
+    el.addEventListener("change", updateActionModalPreview);
+  });
+  document.getElementById("af-sound-mode").addEventListener("change", syncAudioModeUi);
+
+  document.getElementById("af-sound-test-btn").addEventListener("click", async () => {
+    const mode = document.getElementById("af-sound-mode").value;
+    if (mode !== "custom") {
+      playSynthPreset(mode);
+      return;
+    }
+    const input = document.getElementById("af-sound");
+    const raw = input.value.trim();
+    if (!raw) {
+      toast("Pega primero un link .mp3 o de MyInstants");
+      return;
+    }
+    const btn = document.getElementById("af-sound-test-btn");
+    btn.textContent = "Resolviendo…";
+    try {
+      const d = await api("/api/stream/resolve-audio", "POST", { url: raw });
+      const finalUrl = d.ok && d.resolved ? d.resolved : raw;
+      if (finalUrl !== raw) {
+        input.value = finalUrl;
+        toast("Link de MyInstants convertido a .mp3 ✓");
+      }
+      playPreviewSound(finalUrl);
+    } finally {
+      btn.textContent = "🔊 Probar audio";
+    }
+  });
 
   function openActionModal(a) {
     document.getElementById("act-modal-title").textContent = a ? `Editar Acción · ${a.name}` : "Nueva Acción";
@@ -383,8 +852,21 @@
     document.getElementById("af-msg").value = a?.alert_msg || "";
     document.getElementById("af-video").value = a?.video_url || "";
     document.getElementById("af-img").value = a?.image_url || "";
-    document.getElementById("af-sound").value = a?.sound_url || "";
-    openM("act-modal");
+
+    const snd = a?.sound_url || "";
+    if (!snd) {
+      document.getElementById("af-sound-mode").value = "preset:chime";
+      document.getElementById("af-sound").value = "";
+    } else if (PRESET_SOUNDS.has(snd)) {
+      document.getElementById("af-sound-mode").value = snd;
+      document.getElementById("af-sound").value = "";
+    } else {
+      document.getElementById("af-sound-mode").value = "custom";
+      document.getElementById("af-sound").value = snd;
+    }
+    syncAudioModeUi();
+    updateActionModalPreview();
+    openModal("act-modal");
   }
 
   function openEventModal(e) {
@@ -395,9 +877,16 @@
     document.getElementById("ef-trigger").value = e?.trigger_type || "gift_rose";
     const selected = new Set(e?.action_ids || []);
     document.getElementById("ef-actions-box").innerHTML = actions.length
-      ? actions.map((a) => `<label><input type="checkbox" value="${esc(a.id)}" ${selected.has(a.id) ? "checked" : ""}/> ${esc(a.name)}</label>`).join("")
-      : `<span class="st-hint">Crea primero una Acción arriba.</span>`;
-    openM("evt-modal");
+      ? actions
+          .map(
+            (a) =>
+              `<label class="st-chk-pill"><input type="checkbox" value="${esc(a.id)}" ${
+                selected.has(a.id) ? "checked" : ""
+              }/> ⚡ ${esc(a.name)}</label>`
+          )
+          .join("")
+      : `<span class="st-hint">Crea primero una Acción.</span>`;
+    openModal("evt-modal");
   }
 
   document.getElementById("act-new-btn").addEventListener("click", () => openActionModal(null));
@@ -408,6 +897,9 @@
 
   document.getElementById("act-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    await flushLayoutSave();
+    const soundMode = document.getElementById("af-sound-mode").value;
+    const soundVal = soundMode === "custom" ? document.getElementById("af-sound").value.trim() : soundMode;
     const payload = {
       id: document.getElementById("af-id").value || undefined,
       name: document.getElementById("af-name").value.trim(),
@@ -423,10 +915,19 @@
       alert_msg: document.getElementById("af-msg").value.trim(),
       video_url: document.getElementById("af-video").value.trim(),
       image_url: document.getElementById("af-img").value.trim(),
-      sound_url: document.getElementById("af-sound").value.trim(),
+      sound_url: soundVal,
     };
     const d = await api("/api/stream/actions/save", "POST", payload);
-    if (d.ok) { actions = d.actions; renderCanvas(); renderActions(); renderEvents(); closeM("act-modal"); debouncedSaveLayout(); toast("Acción guardada y añadida al lienzo ✓"); }
+    if (d.ok) {
+      actions = d.actions;
+      if (d.state?.layout) layout = mergeLayout(d.state.layout);
+      selectedLayerId = d.id;
+      renderCanvas();
+      renderActions();
+      renderEvents();
+      closeModal("act-modal");
+      toast("Acción guardada con su propia capa ✓");
+    }
   });
 
   document.getElementById("evt-form").addEventListener("submit", async (e) => {
@@ -442,9 +943,15 @@
       action_ids: actionIds,
     };
     const d = await api("/api/stream/events/save", "POST", payload);
-    if (d.ok) { events = d.events; renderEvents(); closeM("evt-modal"); toast("Evento guardado ✓"); }
+    if (d.ok) {
+      events = d.events;
+      renderEvents();
+      closeModal("evt-modal");
+      toast("Evento guardado ✓");
+    }
   });
 
+  // Connection Badges
   function updateConnectionBadges(s) {
     const nowMs = s.server_now ? new Date(s.server_now).getTime() : Date.now();
     const ovBadge = document.getElementById("badge-overlay");
@@ -452,48 +959,82 @@
     const ovDiff = s.last_overlay_at ? (nowMs - new Date(s.last_overlay_at).getTime()) / 1000 : Infinity;
     const lvDiff = s.last_webhook_at ? (nowMs - new Date(s.last_webhook_at).getTime()) / 1000 : Infinity;
 
-    if (ovDiff < 15) {
+    if (ovDiff < 12) {
       ovBadge.className = "st-conn ok";
       ovBadge.textContent = "🟢 Overlay activo";
     } else {
       ovBadge.className = "st-conn off";
-      ovBadge.textContent = "⚪ Overlay inactivo";
+      ovBadge.textContent = "⚪ Overlay cerrado";
     }
     if (lvDiff < 60) {
       lvBadge.className = "st-conn ok";
       lvBadge.textContent = "🟢 Live conectado";
     } else {
-      lvBadge.className = "st-conn err";
-      lvBadge.textContent = "🔴 Sin señal del Live";
+      lvBadge.className = "st-conn off";
+      lvBadge.textContent = "⚪ Esperando eventos";
     }
   }
 
-  function renderLivePollPanel() {
+  // Live Chat Poll (separate form population from live vote refresh so typing is NEVER overwritten!)
+  function populateLivePollForm() {
     document.getElementById("lp-question").value = livePoll.question || "";
     document.getElementById("lp-style").value = livePoll.style || "bars";
     document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
+    renderLivePollVotesOnly();
+  }
+
+  function renderLivePollVotesOnly() {
     const pill = document.getElementById("lp-status-pill");
     const tog = document.getElementById("lp-toggle-btn");
-    pill.textContent = livePoll.active ? "Activa en vivo" : "Oculta";
-    tog.textContent = livePoll.active ? "Ocultar de pantalla" : "Activar en pantalla";
+    pill.textContent = livePoll.active ? "🟢 En pantalla" : "⚪ Oculta";
+    tog.textContent = livePoll.active ? "Ocultar de pantalla" : "Mostrar en pantalla";
 
+    const opts = livePoll.options || [];
+    const total = opts.reduce((s, o) => s + Number(o.votes || 0), 0);
     const preview = document.getElementById("lp-votes-preview");
-    preview.innerHTML = (livePoll.options || []).map((o) => `
-      <button type="button" class="st-btn st-btn-ghost" data-lp-vote="${esc(o.cmd)}">${esc(o.cmd)} ${esc(o.label)}: <strong>${Number(o.votes || 0)}</strong> (+1)</button>
-    `).join("");
-    preview.querySelectorAll("[data-lp-vote]").forEach((b) => b.addEventListener("click", async () => {
-      const d = await api("/api/stream/chat", "POST", { user: "TestViewer", text: b.dataset.lpVote });
-      if (d.ok) { livePoll = d.live_poll; renderLivePollPanel(); toast(`Voto sumado: ${d.matched || b.dataset.lpVote}`); }
-    }));
+    preview.innerHTML = opts
+      .map((o) => {
+        const votes = Number(o.votes || 0);
+        const pct = total > 0 ? Math.round((votes / total) * 100) : 0;
+        return `
+          <div class="st-poll-bar-row">
+            <div class="st-poll-bar-fill" style="width:${pct}%"></div>
+            <span><strong>${esc(o.cmd)}</strong> ${esc(o.label)}</span>
+            <div style="display:flex;align-items:center;gap:.45rem">
+              <span><strong>${votes}</strong> (${pct}%)</span>
+              <button type="button" class="st-btn-mini" data-lp-vote="${esc(o.cmd)}">+1</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    preview.querySelectorAll("[data-lp-vote]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!livePoll.active) {
+          await saveLivePoll(true, false);
+        }
+        const d = await api("/api/stream/chat", "POST", { user: "TestViewer", text: b.dataset.lpVote });
+        if (d.ok) {
+          livePoll = d.live_poll;
+          renderLivePollVotesOnly();
+          toast(`Voto sumado: ${d.matched || b.dataset.lpVote}`);
+        }
+      })
+    );
   }
 
   async function saveLivePoll(overrideActive, resetVotes) {
-    const lines = document.getElementById("lp-options").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+    const lines = document
+      .getElementById("lp-options")
+      .value.split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 6);
     const prevMap = new Map((livePoll.options || []).map((o) => [o.label.toLowerCase(), o.votes || 0]));
     const options = (lines.length ? lines : ["Minecraft", "Roblox"]).map((lbl, i) => ({
       cmd: `!${i + 1}`,
       label: lbl,
-      votes: resetVotes ? 0 : (prevMap.get(lbl.toLowerCase()) || 0),
+      votes: resetVotes ? 0 : prevMap.get(lbl.toLowerCase()) || 0,
     }));
     const payload = {
       active: typeof overrideActive === "boolean" ? overrideActive : livePoll.active,
@@ -502,34 +1043,55 @@
       options,
     };
     const d = await api("/api/stream/poll-config", "POST", payload);
-    if (d.ok) { livePoll = d.state.live_poll; renderLivePollPanel(); toast(resetVotes ? "Votos reiniciados" : "Encuesta guardada ✓"); }
+    if (d.ok) {
+      livePoll = d.state.live_poll;
+      populateLivePollForm();
+      toast(resetVotes ? "Votos reiniciados" : livePoll.active ? "Encuesta activa en pantalla ✓" : "Encuesta guardada ✓");
+    }
   }
 
   document.getElementById("lp-save-btn").addEventListener("click", () => saveLivePoll(undefined, false));
   document.getElementById("lp-toggle-btn").addEventListener("click", () => saveLivePoll(!livePoll.active, false));
   document.getElementById("lp-reset-btn").addEventListener("click", () => saveLivePoll(undefined, true));
 
-  function renderState(s) {
+  function isFocused(id) {
+    return document.activeElement && document.activeElement.id === id;
+  }
+
+  function renderStateNumbersOnly(s) {
     if (!s) return;
     updateConnectionBadges(s);
-    if (s.live_poll) { livePoll = s.live_poll; renderLivePollPanel(); }
-    document.getElementById("goal-title").value = s.goal_title || "";
-    document.getElementById("goal-current").value = Number(s.goal_current || 0);
-    document.getElementById("goal-target").value = Number(s.goal_target || 100);
-    const pct = Math.min(100, Math.round((Number(s.goal_current || 0) / Math.max(1, Number(s.goal_target || 1))) * 100));
+    if (s.live_poll) {
+      livePoll = s.live_poll;
+      renderLivePollVotesOnly();
+    }
+    if (!isFocused("goal-current")) document.getElementById("goal-current").value = Number(s.goal_current || 0);
+    if (!isFocused("goal-target")) document.getElementById("goal-target").value = Number(s.goal_target || 100);
+    const pct = Math.min(
+      100,
+      Math.round((Number(s.goal_current || 0) / Math.max(1, Number(s.goal_target || 1))) * 100)
+    );
     document.getElementById("goal-pct").textContent = `${pct}%`;
     document.getElementById("goal-bar").style.width = `${pct}%`;
 
-    document.getElementById("ctr-title").value = s.counter_title || "";
-    document.getElementById("ctr-value").value = Number(s.counter_value || 0);
+    if (!isFocused("ctr-value")) document.getElementById("ctr-value").value = Number(s.counter_value || 0);
     document.getElementById("ctr-big").textContent = String(s.counter_value || 0);
+    document.getElementById("wh-last-pill").textContent = s.wheel_last_prize || "—";
+  }
 
+  function renderFullState(s) {
+    if (!s) return;
+    document.getElementById("goal-title").value = s.goal_title || "";
+    document.getElementById("ctr-title").value = s.counter_title || "";
     const prizes = s.wheel_prizes || [];
     document.getElementById("wh-prizes").value = prizes.join("\n");
-    document.getElementById("wh-last-pill").textContent = s.wheel_last_prize || "—";
     renderMiniWheel(prizes);
-
-    if (s.layout) {
+    if (s.live_poll) {
+      livePoll = s.live_poll;
+      populateLivePollForm();
+    }
+    renderStateNumbersOnly(s);
+    if (s.layout && !draggingEl && !layoutDirty) {
       layout = mergeLayout(s.layout);
       renderCanvas();
     }
@@ -540,77 +1102,141 @@
     const master = `${location.origin}/overlay/all${enc ? `?key=${enc}` : ""}`;
     document.getElementById("master-overlay-url").textContent = master;
     document.getElementById("open-master-link").href = master;
-    document.getElementById("copy-master-btn").onclick = () => { navigator.clipboard?.writeText(master).catch(() => {}); toast("Link único copiado ✓"); };
+    document.getElementById("copy-master-btn").onclick = () => {
+      navigator.clipboard?.writeText(master).catch(() => {});
+      toast("Link único copiado ✓");
+    };
     const wh = `${location.origin}/api/stream/trigger${enc ? `?key=${enc}` : ""}`;
     document.getElementById("webhook-url").textContent = wh;
-    document.getElementById("copy-webhook-btn").onclick = () => { navigator.clipboard?.writeText(wh).catch(() => {}); toast("Webhook copiado"); };
+    document.getElementById("copy-webhook-btn").onclick = () => {
+      navigator.clipboard?.writeText(wh).catch(() => {});
+      toast("Webhook de eventos copiado ✓");
+    };
     const chatWh = `${location.origin}/api/stream/chat${enc ? `?key=${enc}` : ""}`;
     document.getElementById("chat-webhook-url").textContent = chatWh;
-    document.getElementById("copy-chat-webhook-btn").onclick = () => { navigator.clipboard?.writeText(chatWh).catch(() => {}); toast("Webhook de chat copiado"); };
+    document.getElementById("copy-chat-webhook-btn").onclick = () => {
+      navigator.clipboard?.writeText(chatWh).catch(() => {});
+      toast("Webhook de chat copiado ✓");
+    };
   }
 
   document.getElementById("st-logout-btn").addEventListener("click", async () => {
     localStorage.removeItem(STORAGE_KEY);
     key = "";
-    try { await fetch("/api/stream/logout", { method: "POST" }); } catch {}
+    try {
+      await fetch("/api/stream/logout", { method: "POST" });
+    } catch {}
     location.reload();
   });
 
+  // Goal, Counter, Quick Alert & Wheel Controls
   async function saveGoal(delta) {
     const title = document.getElementById("goal-title").value.trim();
     const cur = Number(document.getElementById("goal-current").value || 0) + (delta || 0);
     const target = Math.max(1, Number(document.getElementById("goal-target").value || 100));
     const d = await api("/api/stream/goal", "POST", { title, current: Math.max(0, cur), target });
-    if (d.ok) { renderState(d.state); toast("Meta actualizada ✓"); }
+    if (d.ok) {
+      renderStateNumbersOnly(d.state);
+      toast("Meta actualizada ✓");
+    }
   }
   document.getElementById("goal-save-btn").addEventListener("click", () => saveGoal(0));
-  document.querySelectorAll("[data-gdelta]").forEach((b) => b.addEventListener("click", () => saveGoal(Number(b.dataset.gdelta))));
+  document.querySelectorAll("[data-gdelta]").forEach((b) =>
+    b.addEventListener("click", () => saveGoal(Number(b.dataset.gdelta)))
+  );
 
   async function saveCounter(val, isDelta) {
     const title = document.getElementById("ctr-title").value.trim();
     const next = isDelta ? Number(document.getElementById("ctr-value").value || 0) + val : val;
     const d = await api("/api/stream/counter", "POST", { title, value: next });
-    if (d.ok) { renderState(d.state); toast("Contador actualizado ✓"); }
+    if (d.ok) {
+      renderStateNumbersOnly(d.state);
+      toast("Contador actualizado ✓");
+    }
   }
-  document.getElementById("ctr-save-btn").addEventListener("click", () => saveCounter(Number(document.getElementById("ctr-value").value || 0), false));
+  document.getElementById("ctr-save-btn").addEventListener("click", () =>
+    saveCounter(Number(document.getElementById("ctr-value").value || 0), false)
+  );
   document.getElementById("ctr-reset-btn").addEventListener("click", () => saveCounter(0, false));
-  document.querySelectorAll("[data-cdelta]").forEach((b) => b.addEventListener("click", () => saveCounter(Number(b.dataset.cdelta), true)));
+  document.querySelectorAll("[data-cdelta]").forEach((b) =>
+    b.addEventListener("click", () => saveCounter(Number(b.dataset.cdelta), true))
+  );
 
   document.getElementById("alert-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    await flushLayoutSave();
+    const title = document.getElementById("al-title").value.trim();
+    const message = document.getElementById("al-msg").value.trim();
+    const style = document.getElementById("al-style").value;
+    const anim = document.getElementById("al-anim").value;
+    const soundUrl = document.getElementById("al-sound-preset").value;
+    const duration = Number(document.getElementById("al-dur").value || 5);
     const d = await api("/api/stream/alert", "POST", {
-      title: document.getElementById("al-title").value.trim(),
-      message: document.getElementById("al-msg").value.trim(),
-      style: document.getElementById("al-style").value,
-      anim: document.getElementById("al-anim").value,
-      duration: Number(document.getElementById("al-dur").value || 6),
+      title,
+      message,
+      style,
+      anim,
+      sound_url: soundUrl,
+      duration,
     });
-    if (d.ok) toast("¡Alerta enviada al overlay!");
+    if (d.ok) {
+      showCanvasLivePreview("alerts", { title, message, style, duration });
+      playPreviewSound(soundUrl);
+      toast("📢 Alerta Rápida enviada ✓");
+    }
   });
 
-  const getPrizes = () => document.getElementById("wh-prizes").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
+  const getPrizes = () =>
+    document
+      .getElementById("wh-prizes")
+      .value.split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+
   document.getElementById("wh-save-btn").addEventListener("click", async () => {
     const d = await api("/api/stream/wheel", "POST", { action: "save", prizes: getPrizes() });
-    if (d.ok) { renderState(d.state); toast("Premios guardados ✓"); }
+    if (d.ok) {
+      renderMiniWheel(d.state.wheel_prizes || []);
+      toast("Premios guardados ✓");
+    }
   });
+
   document.getElementById("wh-spin-btn").addEventListener("click", async () => {
+    await flushLayoutSave();
     const prizes = getPrizes();
     const d = await api("/api/stream/wheel", "POST", { action: "spin", prizes });
     if (d.ok) {
       document.getElementById("wh-last-pill").textContent = d.state.wheel_last_prize || "—";
       renderMiniWheel(d.state.wheel_prizes);
       spinMiniWheel(d.state.wheel_prizes, d.state.wheel_last_prize);
-      toast(`Girando → ${d.state.wheel_last_prize}`);
+      playSynthPreset("preset:victory");
+      toast(`🎡 Ganador: ${d.state.wheel_last_prize}`);
     }
   });
 
-  // Boot + live heartbeat check every 5s
+  // Tab 4 Quick Simulators
+  document.querySelectorAll("[data-quick-sim]").forEach((btn) =>
+    btn.addEventListener("click", () => simulateTrigger(btn.dataset.quickSim))
+  );
+  document.getElementById("sim-chat-vote-btn").addEventListener("click", async () => {
+    if (!livePoll.active) await saveLivePoll(true, false);
+    const d = await api("/api/stream/chat", "POST", { user: "ChatSim", text: "!1" });
+    if (d.ok) {
+      livePoll = d.live_poll;
+      renderLivePollVotesOnly();
+      toast(`💬 Voto !1 registrado (${d.matched || "Opción 1"})`);
+    }
+  });
+
+  // Initial Boot + Non-intrusive 5s Heartbeat
   api("/api/stream/state")
     .then((d) => {
       if (!d.ok) return;
       actions = d.actions || [];
       events = d.events || [];
-      renderState(d.state);
+      if (actions.length && !selectedLayerId) selectedLayerId = actions[0].id;
+      renderFullState(d.state);
       renderActions();
       renderEvents();
       renderLinks();
@@ -618,11 +1244,11 @@
     .catch(() => {});
 
   setInterval(() => {
+    if (draggingEl || layoutDirty) return;
     api("/api/stream/state")
       .then((d) => {
         if (!d.ok) return;
-        updateConnectionBadges(d.state);
-        if (d.state.live_poll) { livePoll = d.state.live_poll; renderLivePollPanel(); }
+        renderStateNumbersOnly(d.state);
       })
       .catch(() => {});
   }, 5000);
