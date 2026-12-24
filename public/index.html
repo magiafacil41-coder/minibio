@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniBio · @koorzha</title>
+  <meta name="description" content="MiniBio de @koorzha — Todos mis enlaces, redes y widgets interactivos en un solo lugar." />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+  <main class="shell">
+    <!-- Cabecera de perfil -->
+    <header class="profile-card">
+      <div class="avatar-ring">
+        <div class="avatar" aria-hidden="true">K</div>
+      </div>
+      <div class="profile-text">
+        <div class="title-row">
+          <h1>MiniBio</h1>
+          <span class="verified" title="Perfil activo">✓</span>
+        </div>
+        <p class="handle">@koorzha</p>
+        <p class="bio">Creador digital · Links, redes y widgets en vivo.</p>
+      </div>
+      <div class="profile-actions">
+        <button id="like-btn" class="pill-btn" type="button" aria-label="Dar me gusta">
+          <span class="heart" aria-hidden="true">♥</span>
+          <span id="like-count">—</span>
+        </button>
+        <a href="/analytics" class="pill-btn pill-ghost" title="Ver analíticas">
+          <span aria-hidden="true">📊</span>
+          <span>Analytics</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- 1. BENTO GRID (Asimétrico: 1 destacada + 2 cuadradas) -->
+    <section class="section">
+      <div class="section-head">
+        <h2>Destacados</h2>
+        <span class="grid-tag">Bento Grid</span>
+      </div>
+      <div class="grid-bento">
+        <a
+          class="tile tile-featured tile-youtube"
+          href="https://youtube.com/@koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="youtube"
+          data-link-label="YouTube"
+          data-grid-type="bento"
+        >
+          <div class="tile-top">
+            <span class="icon-badge">▶</span>
+            <span class="badge-live">Principal</span>
+          </div>
+          <div class="tile-body">
+            <strong>YouTube</strong>
+            <span>youtube.com/@koorzha</span>
+          </div>
+          <span class="tile-arrow" aria-hidden="true">↗</span>
+        </a>
+
+        <a
+          class="tile tile-square tile-instagram"
+          href="https://instagram.com/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="instagram"
+          data-link-label="Instagram"
+          data-grid-type="bento"
+        >
+          <span class="icon-badge">IG</span>
+          <div class="tile-body">
+            <strong>Instagram</strong>
+            <span>@koorzha</span>
+          </div>
+        </a>
+
+        <a
+          class="tile tile-square tile-tiktok"
+          href="https://tiktok.com/@koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="tiktok"
+          data-link-label="TikTok"
+          data-grid-type="bento"
+        >
+          <span class="icon-badge">TT</span>
+          <div class="tile-body">
+            <strong>TikTok</strong>
+            <span>@koorzha</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <!-- 2. LISTA CLÁSICA (Botones anchos 1 columna) -->
+    <section class="section">
+      <div class="section-head">
+        <h2>En directo y comunidad</h2>
+        <span class="grid-tag">Lista</span>
+      </div>
+      <div class="grid-list">
+        <a
+          class="row-btn row-twitch"
+          href="https://twitch.tv/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="twitch"
+          data-link-label="Twitch"
+          data-grid-type="list"
+        >
+          <span class="row-icon">TV</span>
+          <div class="row-text">
+            <strong>Twitch</strong>
+            <span>Directos · twitch.tv/koorzha</span>
+          </div>
+          <span class="row-arrow" aria-hidden="true">→</span>
+        </a>
+
+        <a
+          class="row-btn row-x"
+          href="https://x.com/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="x"
+          data-link-label="X / Twitter"
+          data-grid-type="list"
+        >
+          <span class="row-icon">𝕏</span>
+          <div class="row-text">
+            <strong>X / Twitter</strong>
+            <span>Posts diarios · @koorzha</span>
+          </div>
+          <span class="row-arrow" aria-hidden="true">→</span>
+        </a>
+
+        <a
+          class="row-btn row-kick"
+          href="https://kick.com/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="kick"
+          data-link-label="Kick"
+          data-grid-type="list"
+        >
+          <span class="row-icon">K</span>
+          <div class="row-text">
+            <strong>Kick</strong>
+            <span>Streams alternos · kick.com/koorzha</span>
+          </div>
+          <span class="row-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 3. GRID 2 COLUMNAS (Tarjetas compactas) -->
+    <section class="section">
+      <div class="section-head">
+        <h2>Proyectos y perfil</h2>
+        <span class="grid-tag">Grid 2×2</span>
+      </div>
+      <div class="grid-2">
+        <a
+          class="card-2"
+          href="https://github.com/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="github"
+          data-link-label="GitHub"
+          data-grid-type="grid2"
+        >
+          <span class="mini-icon">GH</span>
+          <div>
+            <strong>GitHub</strong>
+            <span>@koorzha</span>
+          </div>
+        </a>
+
+        <a
+          class="card-2"
+          href="https://open.spotify.com/user/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="spotify"
+          data-link-label="Spotify"
+          data-grid-type="grid2"
+        >
+          <span class="mini-icon">SP</span>
+          <div>
+            <strong>Spotify</strong>
+            <span>Playlists</span>
+          </div>
+        </a>
+
+        <a
+          class="card-2"
+          href="https://threads.net/@koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="threads"
+          data-link-label="Threads"
+          data-grid-type="grid2"
+        >
+          <span class="mini-icon">@</span>
+          <div>
+            <strong>Threads</strong>
+            <span>@koorzha</span>
+          </div>
+        </a>
+
+        <a
+          class="card-2"
+          href="https://linkedin.com/in/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="linkedin"
+          data-link-label="LinkedIn"
+          data-grid-type="grid2"
+        >
+          <span class="mini-icon">in</span>
+          <div>
+            <strong>LinkedIn</strong>
+            <span>Perfil</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <!-- 4. GRID 3 COLUMNAS (Iconos rápidos) -->
+    <section class="section">
+      <div class="section-head">
+        <h2>Acceso rápido</h2>
+        <span class="grid-tag">Grid 3×1</span>
+      </div>
+      <div class="grid-3">
+        <a
+          class="chip-3"
+          href="https://t.me/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="telegram"
+          data-link-label="Telegram"
+          data-grid-type="grid3"
+        >
+          <span class="chip-icon">TG</span>
+          <span>Telegram</span>
+        </a>
+
+        <a
+          class="chip-3"
+          href="https://steamcommunity.com/id/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="steam"
+          data-link-label="Steam"
+          data-grid-type="grid3"
+        >
+          <span class="chip-icon">ST</span>
+          <span>Steam</span>
+        </a>
+
+        <a
+          class="chip-3"
+          href="https://behance.net/koorzha"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-id="behance"
+          data-link-label="Behance"
+          data-grid-type="grid3"
+        >
+          <span class="chip-icon">Bē</span>
+          <span>Behance</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 5. WIDGET INTERACTIVO (Encuesta en vivo guardada en D1) -->
+    <section class="section">
+      <div class="section-head">
+        <h2>¿Qué quieres ver más?</h2>
+        <span class="grid-tag">Widget · Encuesta</span>
+      </div>
+      <div class="widget-card" id="poll-widget">
+        <div class="poll-options">
+          <button class="poll-btn" type="button" data-option="videos">
+            <span class="poll-fill"></span>
+            <span class="poll-label">🎬 Videos</span>
+            <span class="poll-pct">0%</span>
+          </button>
+          <button class="poll-btn" type="button" data-option="streams">
+            <span class="poll-fill"></span>
+            <span class="poll-label">🎮 Streams</span>
+            <span class="poll-pct">0%</span>
+          </button>
+          <button class="poll-btn" type="button" data-option="tutoriales">
+            <span class="poll-fill"></span>
+            <span class="poll-label">⚡ Tutoriales</span>
+            <span class="poll-pct">0%</span>
+          </button>
+          <button class="poll-btn" type="button" data-option="recursos">
+            <span class="poll-fill"></span>
+            <span class="poll-label">📦 Recursos</span>
+            <span class="poll-pct">0%</span>
+          </button>
+        </div>
+        <p class="poll-meta" id="poll-meta">Cargando votos…</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>MiniBio · @koorzha</span>
+      <a href="/analytics">Ver Analytics →</a>
+    </footer>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
