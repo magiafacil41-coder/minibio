@@ -138,7 +138,6 @@
       let wheelHideTimer = null;
       let lastLayout = {};
 
-      if (!key) return;
       const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
       function chime() {
@@ -185,6 +184,7 @@
       function applyLayout(layout) {
         const els = (layout && layout.elements) || {};
         for (const name of ["alerts", "goal", "counter", "wheel"]) {
+          if (name === "alerts" && alertBusy) continue;
           const slot = slots[name];
           const showMode = isAll || mode === name;
           const cfg = els[name] || DEFAULT_EL[name];
@@ -279,7 +279,8 @@
       async function poll() {
         try {
           const pollMode = isAll ? "all" : mode;
-          const res = await fetch(`/api/stream/poll?mode=${encodeURIComponent(pollMode)}&key=${encodeURIComponent(key)}`);
+          const qKey = key ? `&key=${encodeURIComponent(key)}` : "";
+          const res = await fetch(`/api/stream/poll?mode=${encodeURIComponent(pollMode)}${qKey}`);
           if (!res.ok) return;
           const d = await res.json();
           if (!d.ok) return;
