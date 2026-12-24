@@ -7,6 +7,7 @@
       goal: { x: 50, y: 84, scale: 1, visible: true, label: "🎯 Meta" },
       counter: { x: 82, y: 12, scale: 1, visible: true, label: "🔢 Contador" },
       wheel: { x: 50, y: 50, scale: 1, visible: true, label: "🎡 Ruleta" },
+      poll: { x: 50, y: 68, scale: 1, visible: true, label: "📊 Encuesta" },
     },
   };
 
@@ -14,6 +15,7 @@
   let layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
   let actions = [];
   let events = [];
+  let livePoll = { active: false, question: "¿Qué jugamos hoy?", style: "bars", options: [{ cmd: "!1", label: "Minecraft", votes: 0 }, { cmd: "!2", label: "Roblox", votes: 0 }] };
   let draggingEl = null;
   let selectedLayerId = null;
   let layoutSaveTimer = null;
@@ -55,7 +57,7 @@
             y: Math.max(5, Math.min(95, Number(src.y ?? prev.y))),
             scale: Math.max(0.4, Math.min(2.0, Number(src.scale ?? prev.scale))),
             visible: src.visible !== false,
-            label: src.label || prev.label,
+            label: DEFAULT_LAYOUT.elements[k] ? DEFAULT_LAYOUT.elements[k].label : (src.label && !src.label.includes("??") ? src.label : prev.label),
           };
         }
       }
@@ -151,15 +153,33 @@
     bindStageDrag();
 
     const layers = document.getElementById("st-layers");
-    layers.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => `
+    layers.innerHTML = Object.entries(layout.elements).map(([id, cfg]) => {
+      const isAction = !DEFAULT_LAYOUT.elements[id];
+      const delBtn = isAction ? `<button type="button" class="st-ic-btn st-ic-del" style="width:22px;height:22px;font-size:.7rem" data-layer-del="${esc(id)}" title="Eliminar acción">🗑</button>` : "";
+      return `
       <div class="st-layer-row" data-layer-row="${esc(id)}">
         <div class="st-layer-top">
           <label><input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""}/> ${esc(cfg.label)}</label>
-          <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
+          <div style="display:flex;align-items:center;gap:.35rem">
+            <span class="st-layer-coords" data-coord="${esc(id)}">${Math.round(cfg.x)}%, ${Math.round(cfg.y)}%</span>
+            ${delBtn}
+          </div>
         </div>
         <label class="st-hint">Tamaño: <strong data-scl-lbl="${esc(id)}">${Math.round(cfg.scale * 100)}%</strong></label>
         <input type="range" min="0.4" max="2.0" step="0.05" value="${cfg.scale}" data-scl="${esc(id)}" />
-      </div>`).join("");
+      </div>`;
+    }).join("");
+
+    layers.querySelectorAll("[data-layer-del]").forEach((btn) => btn.addEventListener("click", async () => {
+      const delId = btn.dataset.layerDel;
+      const d = await api("/api/stream/actions/delete", "POST", { id: delId });
+      if (d.ok) {
+        actions = d.actions;
+        delete layout.elements[delId];
+        renderCanvas(); renderActions(); renderEvents(); debouncedSaveLayout();
+        toast("Capa eliminada");
+      }
+    }));
 
     layers.querySelectorAll("[data-vis]").forEach((cb) => cb.addEventListener("change", () => {
       layout.elements[cb.dataset.vis].visible = cb.checked;
@@ -356,6 +376,7 @@
     document.getElementById("af-pts").value = a?.points_delta || 0;
     document.getElementById("af-ctr").value = a?.counter_delta || 0;
     document.getElementById("af-anim").value = a?.anim || "pop";
+    document.getElementById("af-style").value = a?.style || "neon";
     document.getElementById("af-wheel").checked = Boolean(a?.spin_wheel);
     document.getElementById("af-enabled").checked = a ? Boolean(a.enabled) : true;
     document.getElementById("af-title").value = a?.alert_title || "";
@@ -380,6 +401,7 @@
   }
 
   document.getElementById("act-new-btn").addEventListener("click", () => openActionModal(null));
+  document.getElementById("layers-add-btn").addEventListener("click", () => openActionModal(null));
   document.getElementById("evt-new-btn").addEventListener("click", () => openEventModal(null));
   document.getElementById("act-search").addEventListener("input", renderActions);
   document.getElementById("evt-search").addEventListener("input", renderEvents);
@@ -394,6 +416,7 @@
       points_delta: Number(document.getElementById("af-pts").value || 0),
       counter_delta: Number(document.getElementById("af-ctr").value || 0),
       anim: document.getElementById("af-anim").value,
+      style: document.getElementById("af-style").value,
       spin_wheel: document.getElementById("af-wheel").checked,
       enabled: document.getElementById("af-enabled").checked,
       alert_title: document.getElementById("af-title").value.trim(),
@@ -422,8 +445,74 @@
     if (d.ok) { events = d.events; renderEvents(); closeM("evt-modal"); toast("Evento guardado ✓"); }
   });
 
+  function updateConnectionBadges(s) {
+    const nowMs = s.server_now ? new Date(s.server_now).getTime() : Date.now();
+    const ovBadge = document.getElementById("badge-overlay");
+    const lvBadge = document.getElementById("badge-live");
+    const ovDiff = s.last_overlay_at ? (nowMs - new Date(s.last_overlay_at).getTime()) / 1000 : Infinity;
+    const lvDiff = s.last_webhook_at ? (nowMs - new Date(s.last_webhook_at).getTime()) / 1000 : Infinity;
+
+    if (ovDiff < 15) {
+      ovBadge.className = "st-conn ok";
+      ovBadge.textContent = "🟢 Overlay activo";
+    } else {
+      ovBadge.className = "st-conn off";
+      ovBadge.textContent = "⚪ Overlay inactivo";
+    }
+    if (lvDiff < 60) {
+      lvBadge.className = "st-conn ok";
+      lvBadge.textContent = "🟢 Live conectado";
+    } else {
+      lvBadge.className = "st-conn err";
+      lvBadge.textContent = "🔴 Sin señal del Live";
+    }
+  }
+
+  function renderLivePollPanel() {
+    document.getElementById("lp-question").value = livePoll.question || "";
+    document.getElementById("lp-style").value = livePoll.style || "bars";
+    document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
+    const pill = document.getElementById("lp-status-pill");
+    const tog = document.getElementById("lp-toggle-btn");
+    pill.textContent = livePoll.active ? "Activa en vivo" : "Oculta";
+    tog.textContent = livePoll.active ? "Ocultar de pantalla" : "Activar en pantalla";
+
+    const preview = document.getElementById("lp-votes-preview");
+    preview.innerHTML = (livePoll.options || []).map((o) => `
+      <button type="button" class="st-btn st-btn-ghost" data-lp-vote="${esc(o.cmd)}">${esc(o.cmd)} ${esc(o.label)}: <strong>${Number(o.votes || 0)}</strong> (+1)</button>
+    `).join("");
+    preview.querySelectorAll("[data-lp-vote]").forEach((b) => b.addEventListener("click", async () => {
+      const d = await api("/api/stream/chat", "POST", { user: "TestViewer", text: b.dataset.lpVote });
+      if (d.ok) { livePoll = d.live_poll; renderLivePollPanel(); toast(`Voto sumado: ${d.matched || b.dataset.lpVote}`); }
+    }));
+  }
+
+  async function saveLivePoll(overrideActive, resetVotes) {
+    const lines = document.getElementById("lp-options").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+    const prevMap = new Map((livePoll.options || []).map((o) => [o.label.toLowerCase(), o.votes || 0]));
+    const options = (lines.length ? lines : ["Minecraft", "Roblox"]).map((lbl, i) => ({
+      cmd: `!${i + 1}`,
+      label: lbl,
+      votes: resetVotes ? 0 : (prevMap.get(lbl.toLowerCase()) || 0),
+    }));
+    const payload = {
+      active: typeof overrideActive === "boolean" ? overrideActive : livePoll.active,
+      question: document.getElementById("lp-question").value.trim() || "¿Qué jugamos hoy?",
+      style: document.getElementById("lp-style").value,
+      options,
+    };
+    const d = await api("/api/stream/poll-config", "POST", payload);
+    if (d.ok) { livePoll = d.state.live_poll; renderLivePollPanel(); toast(resetVotes ? "Votos reiniciados" : "Encuesta guardada ✓"); }
+  }
+
+  document.getElementById("lp-save-btn").addEventListener("click", () => saveLivePoll(undefined, false));
+  document.getElementById("lp-toggle-btn").addEventListener("click", () => saveLivePoll(!livePoll.active, false));
+  document.getElementById("lp-reset-btn").addEventListener("click", () => saveLivePoll(undefined, true));
+
   function renderState(s) {
     if (!s) return;
+    updateConnectionBadges(s);
+    if (s.live_poll) { livePoll = s.live_poll; renderLivePollPanel(); }
     document.getElementById("goal-title").value = s.goal_title || "";
     document.getElementById("goal-current").value = Number(s.goal_current || 0);
     document.getElementById("goal-target").value = Number(s.goal_target || 100);
@@ -455,6 +544,9 @@
     const wh = `${location.origin}/api/stream/trigger${enc ? `?key=${enc}` : ""}`;
     document.getElementById("webhook-url").textContent = wh;
     document.getElementById("copy-webhook-btn").onclick = () => { navigator.clipboard?.writeText(wh).catch(() => {}); toast("Webhook copiado"); };
+    const chatWh = `${location.origin}/api/stream/chat${enc ? `?key=${enc}` : ""}`;
+    document.getElementById("chat-webhook-url").textContent = chatWh;
+    document.getElementById("copy-chat-webhook-btn").onclick = () => { navigator.clipboard?.writeText(chatWh).catch(() => {}); toast("Webhook de chat copiado"); };
   }
 
   document.getElementById("st-logout-btn").addEventListener("click", async () => {
@@ -489,6 +581,7 @@
     const d = await api("/api/stream/alert", "POST", {
       title: document.getElementById("al-title").value.trim(),
       message: document.getElementById("al-msg").value.trim(),
+      style: document.getElementById("al-style").value,
       anim: document.getElementById("al-anim").value,
       duration: Number(document.getElementById("al-dur").value || 6),
     });
@@ -511,7 +604,7 @@
     }
   });
 
-  // Boot (cookie HttpOnly autentica automáticamente)
+  // Boot + live heartbeat check every 5s
   api("/api/stream/state")
     .then((d) => {
       if (!d.ok) return;
@@ -523,4 +616,14 @@
       renderLinks();
     })
     .catch(() => {});
+
+  setInterval(() => {
+    api("/api/stream/state")
+      .then((d) => {
+        if (!d.ok) return;
+        updateConnectionBadges(d.state);
+        if (d.state.live_poll) { livePoll = d.state.live_poll; renderLivePollPanel(); }
+      })
+      .catch(() => {});
+  }, 5000);
 })();
