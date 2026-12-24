@@ -185,11 +185,11 @@
     enter();
   });
 
-  document.getElementById("st-logout-btn").addEventListener("click", () => {
+  document.getElementById("st-logout-btn").addEventListener("click", async () => {
     localStorage.removeItem(STORAGE_KEY);
     key = "";
-    lockEl.hidden = false;
-    appEl.hidden = true;
+    try { await fetch("/api/stream/logout", { method: "POST" }); } catch {}
+    location.reload();
   });
 
   async function saveGoal(delta) {
