@@ -7,43 +7,87 @@
   <link rel="stylesheet" href="/stream.css" />
 </head>
 <body class="st-body">
-  <!-- Pantalla de bloqueo con clave secreta -->
+  <!-- Bloqueo estricto: nada del dashboard se renderiza/ve hasta autenticar -->
   <div id="st-lock" class="st-lock">
     <form id="st-login-form" class="st-lock-card">
-      <div class="st-lock-badge">🔒 Privado</div>
+      <div class="st-lock-badge">🔒 Acceso Privado</div>
       <h1>Stream Studio</h1>
-      <p>Ingresa tu clave secreta (`STREAM_KEY`) para controlar tus overlays de OBS / TikTok LIVE Studio.</p>
+      <p>Ingresa tu clave secreta para abrir tu dashboard de overlays y alertas.</p>
       <input id="st-key-input" type="password" placeholder="kz-..." required autocomplete="off" />
       <button type="submit" class="st-btn st-btn-primary">Entrar</button>
       <p id="st-lock-err" class="st-err" hidden></p>
     </form>
   </div>
 
-  <!-- Panel principal (solo visible al autenticar) -->
+  <!-- Dashboard principal -->
   <main id="st-app" class="st-shell" hidden>
     <header class="st-header">
       <div>
         <div class="st-crumb"><a href="/">← Editor</a> · <a href="/analytics">Analytics</a></div>
-        <h1>Stream Studio</h1>
-        <p class="st-sub">Overlays privados estilo StreamElements para TikTok LIVE Studio y OBS</p>
+        <h1>Stream Studio · Dashboard</h1>
+        <p class="st-sub">Arrastra tus alertas en el lienzo y usa <strong>1 solo link</strong> en TikTok LIVE Studio u OBS.</p>
       </div>
       <div class="st-header-actions">
-        <span id="st-live-dot" class="st-status">Conectado</span>
+        <span id="st-save-pill" class="st-status">Sincronizado</span>
         <button id="st-logout-btn" type="button" class="st-btn st-btn-ghost">Salir</button>
       </div>
     </header>
 
+    <!-- Link maestro único -->
+    <section class="st-card st-master-bar">
+      <div class="st-card-head">
+        <h2>🔗 Link único (Browser Source — Todas las alertas juntas)</h2>
+        <span class="st-pill">Fondo transparente</span>
+      </div>
+      <div class="st-copy-row">
+        <strong style="min-width:auto">MAESTRO</strong>
+        <code id="master-overlay-url"></code>
+        <button id="copy-master-btn" type="button" class="st-btn st-btn-primary">Copiar link único</button>
+        <a id="open-master-link" class="st-btn st-btn-ghost" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Abrir ↗</a>
+      </div>
+    </section>
+
+    <!-- Editor visual de pantalla / posiciones -->
+    <section class="st-card">
+      <div class="st-card-head st-wrap">
+        <h2>🖥️ Editor visual de posiciones</h2>
+        <div class="st-res-bar">
+          <select id="cv-res" class="st-select" aria-label="Resolución del lienzo">
+            <option value="1080x1920">1080×1920 (TikTok Vertical)</option>
+            <option value="1920x1080">1920×1080 (OBS Horizontal)</option>
+            <option value="1280x720">1280×720 (HD Horizontal)</option>
+            <option value="720x1280">720×1280 (HD Vertical)</option>
+          </select>
+          <button id="cv-save-btn" type="button" class="st-btn st-btn-primary">Guardar posiciones</button>
+        </div>
+      </div>
+
+      <div class="st-canvas-layout">
+        <!-- Lienzo draggable -->
+        <div class="st-stage-wrap">
+          <div id="st-stage" class="st-stage" data-res="1080x1920">
+            <div class="st-stage-grid" aria-hidden="true"></div>
+            <div class="st-draggable" data-el="alerts"><span class="dg-tag">🚨 Alertas</span></div>
+            <div class="st-draggable" data-el="goal"><span class="dg-tag">🎯 Meta</span></div>
+            <div class="st-draggable" data-el="counter"><span class="dg-tag">🔢 Contador</span></div>
+            <div class="st-draggable" data-el="wheel"><span class="dg-tag">🎡 Ruleta</span></div>
+          </div>
+          <p class="st-hint" style="text-align:center">Arrastra cada bloque dentro de la pantalla. Se guarda en % responsivo.</p>
+        </div>
+
+        <!-- Inspector de cada elemento -->
+        <div class="st-inspector">
+          <h3>Capas y tamaño</h3>
+          <div id="st-layers" class="st-layers"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controles rápidos -->
     <section class="st-grid">
-      <!-- Meta en vivo -->
       <div class="st-card">
-        <div class="st-card-head">
-          <h2>🎯 Meta en vivo</h2>
-          <span id="goal-pct" class="st-pill">0%</span>
-        </div>
-        <div class="st-field">
-          <label>Título</label>
-          <input id="goal-title" type="text" maxlength="60" />
-        </div>
+        <div class="st-card-head"><h2>🎯 Meta en vivo</h2><span id="goal-pct" class="st-pill">0%</span></div>
+        <div class="st-field"><label>Título</label><input id="goal-title" type="text" maxlength="60" /></div>
         <div class="st-row">
           <div class="st-field"><label>Actual</label><input id="goal-current" type="number" min="0" /></div>
           <div class="st-field"><label>Objetivo</label><input id="goal-target" type="number" min="1" /></div>
@@ -58,20 +102,10 @@
         </div>
       </div>
 
-      <!-- Contador en vivo -->
       <div class="st-card">
-        <div class="st-card-head">
-          <h2>🔢 Contador en vivo</h2>
-          <span id="ctr-big" class="st-pill">0</span>
-        </div>
-        <div class="st-field">
-          <label>Título (ej. Victorias, Muertes, Retos)</label>
-          <input id="ctr-title" type="text" maxlength="40" />
-        </div>
-        <div class="st-field">
-          <label>Valor</label>
-          <input id="ctr-value" type="number" />
-        </div>
+        <div class="st-card-head"><h2>🔢 Contador en vivo</h2><span id="ctr-big" class="st-pill">0</span></div>
+        <div class="st-field"><label>Título</label><input id="ctr-title" type="text" maxlength="40" /></div>
+        <div class="st-field"><label>Valor</label><input id="ctr-value" type="number" /></div>
         <div class="st-btn-row">
           <button type="button" class="st-btn st-btn-ghost" data-cdelta="-1">-1</button>
           <button type="button" class="st-btn st-btn-primary" data-cdelta="1">+1</button>
@@ -81,23 +115,18 @@
         </div>
       </div>
 
-      <!-- Alertas en pantalla -->
       <div class="st-card">
-        <div class="st-card-head"><h2>🚨 Alerta en pantalla</h2></div>
+        <div class="st-card-head"><h2>🚨 Lanzar alerta</h2></div>
         <form id="alert-form" class="st-form">
           <div class="st-field"><label>Título</label><input id="al-title" type="text" maxlength="60" placeholder="¡Nuevo seguidor!" required /></div>
           <div class="st-field"><label>Mensaje</label><input id="al-msg" type="text" maxlength="140" placeholder="Gracias por el apoyo 🔥" /></div>
-          <button type="submit" class="st-btn st-btn-primary">Lanzar alerta ahora</button>
+          <button type="submit" class="st-btn st-btn-primary">Probar alerta en pantalla</button>
         </form>
       </div>
 
-      <!-- Ruleta en pantalla -->
       <div class="st-card">
         <div class="st-card-head"><h2>🎡 Ruleta en directo</h2></div>
-        <div class="st-field">
-          <label>Premios (uno por línea)</label>
-          <textarea id="wh-prizes" rows="4"></textarea>
-        </div>
+        <div class="st-field"><label>Premios (uno por línea)</label><textarea id="wh-prizes" rows="3"></textarea></div>
         <div class="st-btn-row">
           <button type="button" id="wh-save-btn" class="st-btn st-btn-ghost">Guardar premios</button>
           <button type="button" id="wh-spin-btn" class="st-btn st-btn-primary">Girar en pantalla</button>
@@ -106,19 +135,9 @@
       </div>
     </section>
 
-    <!-- Browser Sources para OBS / TikTok LIVE Studio -->
+    <!-- Webhook -->
     <section class="st-card">
-      <div class="st-card-head">
-        <h2>📺 Tus Overlays (Browser Source)</h2>
-        <span class="st-pill">Fondo transparente</span>
-      </div>
-      <div id="overlay-links" class="st-links-list"></div>
-    </section>
-
-    <!-- Webhook para TikFinity / Bots -->
-    <section class="st-card">
-      <div class="st-card-head"><h2>⚡ Webhook para TikTok LIVE / TikFinity / Discord</h2></div>
-      <p class="st-hint">Envía un <code>POST</code> con JSON a tu webhook secreto para disparar alertas o sumar a tu meta/contador:</p>
+      <div class="st-card-head"><h2>⚡ Webhook para TikFinity / Bots</h2></div>
       <div class="st-copy-row">
         <code id="webhook-url"></code>
         <button id="copy-webhook-btn" type="button" class="st-btn st-btn-ghost">Copiar</button>
