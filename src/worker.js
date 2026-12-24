@@ -32,11 +32,13 @@ const ALLOWED_BLOCK_TYPES = new Set([
   "poll", "wheel", "qa", "newsletter", "countdown", "reaction",
 ]);
 const ALLOWED_ANIMS = new Set(["pop", "bounce", "shake", "confetti"]);
+const ALLOWED_STYLES = new Set(["neon", "glass", "cyber", "minimal", "gaming", "gold"]);
+const ALLOWED_POLL_STYLES = new Set(["bars", "versus", "pills", "minimal"]);
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: JSON_HEADERS });
 const cleanStr = (v, m = 120) => (typeof v === "string" ? v.trim().slice(0, m) : "");
 const safeMediaUrl = (v) => {
-  const s = cleanStr(v, 300);
+  const s = cleanStr(v, 500);
   return /^https?:\/\//i.test(s) ? s : "";
 };
 
@@ -122,8 +124,24 @@ async function getStreamStateRow(env) {
   const row = await env.DB.prepare("SELECT * FROM stream_state WHERE id = 'main'").first();
   let prizes = ["Saludo", "VIP", "Reto", "Cofre", "Gira otra vez"];
   let layout = {};
+  let livePoll = { active: false, question: "¿Qué jugamos hoy?", style: "bars", options: [{ cmd: "!1", label: "Minecraft", votes: 0 }, { cmd: "!2", label: "Roblox", votes: 0 }] };
   try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
   try { layout = JSON.parse(row?.layout_json || "{}"); } catch {}
+  try {
+    const parsedPoll = JSON.parse(row?.live_poll_json || "{}");
+    if (parsedPoll && Array.isArray(parsedPoll.options) && parsedPoll.options.length) {
+      livePoll = {
+        active: Boolean(parsedPoll.active),
+        question: cleanStr(parsedPoll.question || "¿Qué jugamos hoy?", 80),
+        style: ALLOWED_POLL_STYLES.has(parsedPoll.style) ? parsedPoll.style : "bars",
+        options: parsedPoll.options.slice(0, 6).map((o, i) => ({
+          cmd: cleanStr(o.cmd || `!${i + 1}`, 16),
+          label: cleanStr(o.label || `Opción ${i + 1}`, 40),
+          votes: Math.max(0, Math.round(Number(o.votes || 0))),
+        })),
+      };
+    }
+  } catch {}
   if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
   return {
     goal_title: row?.goal_title || "Meta de seguidores",
@@ -135,6 +153,10 @@ async function getStreamStateRow(env) {
     wheel_spin_id: Number(row?.wheel_spin_id || 0),
     wheel_last_prize: row?.wheel_last_prize || "",
     layout,
+    live_poll: livePoll,
+    last_overlay_at: row?.last_overlay_at || "",
+    last_webhook_at: row?.last_webhook_at || "",
+    server_now: new Date().toISOString(),
   };
 }
 
@@ -148,6 +170,7 @@ async function getStreamActions(env) {
     points_delta: Number(a.points_delta || 0),
     counter_delta: Number(a.counter_delta || 0),
     anim: ALLOWED_ANIMS.has(a.anim) ? a.anim : "pop",
+    style: ALLOWED_STYLES.has(a.style) ? a.style : "neon",
     image_url: a.image_url || "",
     sound_url: a.sound_url || "",
     video_url: a.video_url || "",
@@ -190,6 +213,7 @@ async function executeAction(action, env, ctx = {}) {
     screen: action.screen || "Screen 1",
     duration: Math.max(1, Math.min(60, Number(action.duration || 6))),
     anim: ALLOWED_ANIMS.has(action.anim) ? action.anim : "pop",
+    style: ALLOWED_STYLES.has(action.style) ? action.style : "neon",
     image_url: safeMediaUrl(action.image_url),
     sound_url: safeMediaUrl(action.sound_url),
     video_url: safeMediaUrl(action.video_url),
@@ -254,6 +278,7 @@ async function handleStreamApi(path, req, env) {
 
   if (path === "/api/stream/poll" && req.method === "GET") {
     const mode = new URL(req.url).searchParams.get("mode") || "all";
+    await env.DB.prepare("UPDATE stream_state SET last_overlay_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
     const state = await getStreamStateRow(env);
     let alert = null;
     if (mode === "alerts" || mode === "all") {
@@ -266,6 +291,51 @@ async function handleStreamApi(path, req, env) {
       }
     }
     return json({ ok: true, state, alert });
+  }
+
+  if (path === "/api/stream/poll-config" && req.method === "POST") {
+    const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const d = p.data || {};
+    const rawOpts = Array.isArray(d.options) ? d.options.slice(0, 6) : [];
+    const options = rawOpts.map((o, i) => ({
+      cmd: cleanStr(o.cmd || `!${i + 1}`, 16) || `!${i + 1}`,
+      label: cleanStr(o.label || `Opción ${i + 1}`, 40),
+      votes: Math.max(0, Math.round(Number(o.votes || 0))),
+    })).filter((o) => o.label);
+    const poll = {
+      active: Boolean(d.active),
+      question: cleanStr(d.question || "¿Qué jugamos hoy?", 80),
+      style: ALLOWED_POLL_STYLES.has(d.style) ? d.style : "bars",
+      options: options.length ? options : [{ cmd: "!1", label: "Opción 1", votes: 0 }, { cmd: "!2", label: "Opción 2", votes: 0 }],
+    };
+    await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(poll)).run();
+    return json({ ok: true, state: await getStreamStateRow(env) });
+  }
+
+  if (path === "/api/stream/chat" && req.method === "POST") {
+    const p = await readSafeJson(req, 2048); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    await env.DB.prepare("UPDATE stream_state SET last_webhook_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
+    const text = cleanStr(p.data?.text || "", 200).toLowerCase();
+    const state = await getStreamStateRow(env);
+    const poll = state.live_poll;
+    let matched = "";
+    if (poll && poll.active && text) {
+      for (let i = 0; i < poll.options.length; i++) {
+        const opt = poll.options[i];
+        const cmd = String(opt.cmd || `!${i + 1}`).toLowerCase();
+        const num = String(i + 1);
+        const lbl = String(opt.label || "").toLowerCase();
+        if (text === cmd || text === num || text.startsWith(`${cmd} `) || (lbl && text === lbl)) {
+          opt.votes = Number(opt.votes || 0) + 1;
+          matched = opt.label;
+          break;
+        }
+      }
+      if (matched) {
+        await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(poll)).run();
+      }
+    }
+    return json({ ok: true, matched, live_poll: poll });
   }
 
   if (path === "/api/stream/layout" && req.method === "POST") {
@@ -299,8 +369,9 @@ async function handleStreamApi(path, req, env) {
     const title = cleanStr(p.data?.title || "¡Alerta!", 60);
     const message = cleanStr(p.data?.message || "", 140);
     const anim = ALLOWED_ANIMS.has(p.data?.anim) ? p.data.anim : "pop";
+    const style = ALLOWED_STYLES.has(p.data?.style) ? p.data.style : "neon";
     const duration = Math.max(1, Math.min(60, Number(p.data?.duration || 6)));
-    const payload = { title, message, anim, duration, screen: "Screen 1" };
+    const payload = { title, message, anim, style, duration, screen: "Screen 1" };
     await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('manual', ?, ?, 0, ?)").bind(title, message, JSON.stringify(payload)).run();
     return json({ ok: true });
   }
@@ -330,6 +401,7 @@ async function handleStreamApi(path, req, env) {
     const pointsDelta = Math.round(Number(d.points_delta || 0));
     const counterDelta = Math.round(Number(d.counter_delta || 0));
     const anim = ALLOWED_ANIMS.has(d.anim) ? d.anim : "pop";
+    const style = ALLOWED_STYLES.has(d.style) ? d.style : "neon";
     const imageUrl = safeMediaUrl(d.image_url);
     const soundUrl = safeMediaUrl(d.sound_url);
     const videoUrl = safeMediaUrl(d.video_url);
@@ -340,9 +412,9 @@ async function handleStreamApi(path, req, env) {
     const enabled = d.enabled === false || d.enabled === 0 ? 0 : 1;
 
     await env.DB.prepare(
-      `INSERT OR REPLACE INTO stream_actions (id, name, screen, duration, points_delta, counter_delta, anim, image_url, sound_url, video_url, webhook_url, alert_title, alert_msg, spin_wheel, enabled)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, name, screen, duration, pointsDelta, counterDelta, anim, imageUrl, soundUrl, videoUrl, webhookUrl, alertTitle, alertMsg, spinWheel, enabled).run();
+      `INSERT OR REPLACE INTO stream_actions (id, name, screen, duration, points_delta, counter_delta, anim, style, image_url, sound_url, video_url, webhook_url, alert_title, alert_msg, spin_wheel, enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, name, screen, duration, pointsDelta, counterDelta, anim, style, imageUrl, soundUrl, videoUrl, webhookUrl, alertTitle, alertMsg, spinWheel, enabled).run();
 
     return json({ ok: true, id, actions: await getStreamActions(env) });
   }
@@ -395,6 +467,7 @@ async function handleStreamApi(path, req, env) {
 
   if (path === "/api/stream/trigger" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    await env.DB.prepare("UPDATE stream_state SET last_webhook_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
     const triggerType = cleanStr(p.data?.trigger_type, 48);
     const user = cleanStr(p.data?.user || "Alguien", 40) || "Alguien";
     const gift = cleanStr(p.data?.gift || triggerType, 40);
@@ -423,6 +496,7 @@ async function handleStreamApi(path, req, env) {
 
   if (path === "/api/stream/event" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    await env.DB.prepare("UPDATE stream_state SET last_webhook_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
     const title = cleanStr(p.data?.title || "", 60), msg = cleanStr(p.data?.message || "", 140);
     const gd = Math.round(Number(p.data?.goal_delta || 0)), cd = Math.round(Number(p.data?.counter_delta || 0));
     const stmts = [];
@@ -536,7 +610,7 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=10`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=11`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
