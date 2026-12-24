@@ -73,5 +73,10 @@
   }));
   const rb = document.getElementById("refresh-btn");
   if (rb) rb.addEventListener("click", () => load(rng));
+  const lb = document.getElementById("an-lock-btn");
+  if (lb) lb.addEventListener("click", async () => {
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+    location.reload();
+  });
   load(rng);
 })();
