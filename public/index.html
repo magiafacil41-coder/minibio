@@ -9,7 +9,6 @@
 </head>
 <body class="editor-body">
   <div class="editor-shell">
-    <!-- Header superior -->
     <header class="editor-header">
       <div class="editor-title-row">
         <h1>Link in Bio</h1>
@@ -21,14 +20,12 @@
       </div>
     </header>
 
-    <!-- Barra de páginas (Principal, (Donations), + New Page) -->
     <nav class="pages-bar">
       <button id="manage-pages-btn" type="button" class="ed-btn ed-btn-outline">Manage pages</button>
       <div id="page-tabs" class="page-tabs"></div>
       <button id="new-page-btn" type="button" class="page-tab-add">+ New Page</button>
     </nav>
 
-    <!-- Layout 2 columnas: Editor izquierda | Preview iPhone derecha -->
     <div class="editor-main">
       <section class="editor-left">
         <button id="add-block-btn" type="button" class="add-block-btn">+ Add block</button>
@@ -54,20 +51,26 @@
     </div>
   </div>
 
-  <!-- Modal: Add Block -->
+  <!-- Modal: Add Block (12 bloques y widgets) -->
   <div id="add-modal" class="modal-backdrop" hidden>
-    <div class="modal-card">
+    <div class="modal-card modal-wide">
       <div class="modal-head">
-        <h3>Agregar bloque</h3>
+        <h3>Agregar bloque o widget</h3>
         <button type="button" class="modal-close" data-close="add-modal">✕</button>
       </div>
       <div class="block-picker">
         <button type="button" class="picker-item" data-type="header"><span class="b-icon ic-header">👤</span><strong>Header</strong><small>Avatar, nombre y bio</small></button>
-        <button type="button" class="picker-item" data-type="links"><span class="b-icon ic-links">🔗</span><strong>Links</strong><small>Botones o grid 2×2 / 3×1</small></button>
+        <button type="button" class="picker-item" data-type="links"><span class="b-icon ic-links">🔗</span><strong>Links</strong><small>Botones, grid e iconos SVG</small></button>
+        <button type="button" class="picker-item" data-type="text"><span class="b-icon ic-text">TT</span><strong>Text</strong><small>Tarjeta de texto o IP</small></button>
         <button type="button" class="picker-item" data-type="images"><span class="b-icon ic-images">🖼️</span><strong>Images</strong><small>Banner o imagen</small></button>
         <button type="button" class="picker-item" data-type="followers"><span class="b-icon ic-followers">123</span><strong>Follower count</strong><small>Contador de seguidores</small></button>
         <button type="button" class="picker-item" data-type="divider"><span class="b-icon ic-divider">▢</span><strong>Space and dividers</strong><small>Espacio o línea</small></button>
-        <button type="button" class="picker-item" data-type="text"><span class="b-icon ic-text">TT</span><strong>Text</strong><small>Tarjeta de texto o IP</small></button>
+        <button type="button" class="picker-item" data-type="poll"><span class="b-icon" style="background:#6366f1;color:#fff">📊</span><strong>Encuesta</strong><small>Votos en vivo (D1)</small></button>
+        <button type="button" class="picker-item" data-type="wheel"><span class="b-icon" style="background:#ec4899;color:#fff">🎡</span><strong>Ruleta</strong><small>Premios aleatorios</small></button>
+        <button type="button" class="picker-item" data-type="qa"><span class="b-icon" style="background:#0ea5e9;color:#fff">❓</span><strong>Preguntas (Q&amp;A)</strong><small>Mensajes anónimos (D1)</small></button>
+        <button type="button" class="picker-item" data-type="newsletter"><span class="b-icon" style="background:#10b981;color:#fff">✉️</span><strong>Lista VIP / Email</strong><small>Captura de contactos</small></button>
+        <button type="button" class="picker-item" data-type="countdown"><span class="b-icon" style="background:#f59e0b;color:#fff">⏳</span><strong>Cuenta regresiva</strong><small>Temporizador en vivo</small></button>
+        <button type="button" class="picker-item" data-type="reaction"><span class="b-icon" style="background:#f43f5e;color:#fff">♥</span><strong>Botón de Likes</strong><small>Reacciones en vivo</small></button>
       </div>
     </div>
   </div>
