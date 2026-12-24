@@ -3,370 +3,497 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Stream Studio · MiniBio (Privado)</title>
+  <title>Stream Studio · MiniBio</title>
   <link rel="stylesheet" href="/stream.css" />
 </head>
 <body class="st-body">
   <main id="st-app" class="st-shell">
-    <header class="st-header">
-      <div>
-        <div class="st-crumb"><a href="/">← Editor</a> · <a href="/analytics">Analytics</a></div>
-        <h1>Stream Studio · TikFinity Mode</h1>
-        <p class="st-sub">Acciones, Eventos, Ruleta y Dashboard visual con <strong>1 solo link</strong> para TikTok LIVE Studio u OBS.</p>
+    <!-- Top Studio Header -->
+    <header class="st-topbar">
+      <div class="st-brand">
+        <div class="st-crumb"><a href="/">← Editor Bio</a> <span>·</span> <a href="/analytics">Analytics</a></div>
+        <div class="st-title-row">
+          <h1>Stream Studio</h1>
+          <span class="st-ver-badge">PRO</span>
+        </div>
       </div>
-      <div class="st-header-actions">
-        <span id="badge-overlay" class="st-conn off">⚪ Overlay inactivo</span>
-        <span id="badge-live" class="st-conn err">🔴 Sin señal del Live</span>
-        <span id="st-save-pill" class="st-status">Sincronizado</span>
-        <button id="st-logout-btn" type="button" class="st-btn st-btn-ghost">Salir</button>
+
+      <div class="st-topbar-right">
+        <span id="badge-overlay" class="st-conn off" title="Se ilumina cuando OBS o TikTok LIVE Studio tiene abierto tu link">⚪ Overlay cerrado</span>
+        <span id="badge-live" class="st-conn off" title="Se ilumina al recibir eventos o chat del stream">⚪ Esperando eventos</span>
+        <span id="st-save-pill" class="st-status">✓ Guardado</span>
+        <button id="st-logout-btn" type="button" class="st-btn st-btn-ghost st-btn-sm">Salir</button>
       </div>
     </header>
 
-    <!-- Link maestro único -->
-    <section class="st-card st-master-bar">
-      <div class="st-card-head">
-        <h2>🔗 Link único (Browser Source — Todas las alertas, videos y ruleta juntas)</h2>
-        <span class="st-pill">Fondo transparente</span>
+    <!-- Master Browser Source Bar -->
+    <section class="st-master-strip">
+      <div class="st-master-label">
+        <span class="st-dot-live"></span>
+        <strong>LINK ÚNICO (OBS / TikTok LIVE)</strong>
       </div>
-      <div class="st-copy-row">
-        <strong style="min-width:auto">MAESTRO</strong>
-        <code id="master-overlay-url"></code>
-        <button id="copy-master-btn" type="button" class="st-btn st-btn-primary">Copiar link único</button>
-        <a id="open-master-link" class="st-btn st-btn-ghost" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Abrir ↗</a>
-      </div>
-    </section>
-
-    <!-- Editor visual de posiciones -->
-    <section class="st-card">
-      <div class="st-card-head st-wrap">
-        <h2>🖥️ Editor visual de posiciones</h2>
-        <div class="st-res-bar">
-          <select id="cv-res" class="st-select" aria-label="Resolución del lienzo">
-            <option value="1080x1920">1080×1920 (TikTok Vertical)</option>
-            <option value="1920x1080">1920×1080 (OBS Horizontal)</option>
-            <option value="1280x720">1280×720 (HD Horizontal)</option>
-            <option value="720x1280">720×1280 (HD Vertical)</option>
-          </select>
-          <button id="cv-save-btn" type="button" class="st-btn st-btn-primary">Guardar posiciones</button>
-        </div>
-      </div>
-
-      <div class="st-canvas-layout">
-        <div class="st-stage-wrap">
-          <div id="st-stage" class="st-stage" data-res="1080x1920">
-            <div class="st-draggable" data-el="alerts"><span class="dg-tag">🚨 Alertas</span></div>
-            <div class="st-draggable" data-el="goal"><span class="dg-tag">🎯 Meta</span></div>
-            <div class="st-draggable" data-el="counter"><span class="dg-tag">🔢 Contador</span></div>
-            <div class="st-draggable" data-el="wheel"><span class="dg-tag">🎡 Ruleta</span></div>
-          </div>
-          <p class="st-hint" style="text-align:center">Arrastra cada bloque dentro de la pantalla. La escala y posición se guardan en vivo.</p>
-        </div>
-
-        <div class="st-inspector">
-          <div class="st-card-head">
-            <h3>Capas y escala en vivo</h3>
-            <button id="layers-add-btn" type="button" class="st-ic-btn st-ic-play" title="Agregar Acción al lienzo">+</button>
-          </div>
-          <div id="st-layers" class="st-layers st-layers-scroll"></div>
-        </div>
+      <code id="master-overlay-url" class="st-master-code">Cargando…</code>
+      <div class="st-master-btns">
+        <button id="copy-master-btn" type="button" class="st-btn st-btn-primary st-btn-sm">📋 Copiar Link</button>
+        <a id="open-master-link" class="st-btn st-btn-ghost st-btn-sm" href="#" target="_blank" rel="noopener noreferrer">Probar ↗</a>
       </div>
     </section>
 
-    <!-- TIKFINITY: Acciones -->
-    <section class="st-card st-tf-card">
-      <div class="st-card-head st-wrap">
-        <div>
-          <h2 class="st-tf-title">Acciones</h2>
-          <p class="st-hint">Crea alertas con video, imagen, sonido, animación, puntos o giro de ruleta.</p>
-        </div>
-        <div class="st-res-bar">
-          <input id="act-search" class="st-search" type="search" placeholder="Buscar acciones..." />
-          <button id="act-new-btn" type="button" class="st-btn st-btn-primary">+ Crear nueva Acción</button>
-        </div>
-      </div>
-      <div class="st-table-wrap">
-        <table class="st-table">
-          <thead>
-            <tr>
-              <th>Controles</th>
-              <th>Nombre</th>
-              <th>Pantalla</th>
-              <th>Dur. (s)</th>
-              <th>Pts +/-</th>
-              <th>Anim.</th>
-              <th>Img</th>
-              <th>Audio</th>
-              <th>Video</th>
-              <th>Ruleta</th>
-              <th>Descripción</th>
-            </tr>
-          </thead>
-          <tbody id="act-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TIKFINITY: Eventos -->
-    <section class="st-card st-tf-card">
-      <div class="st-card-head st-wrap">
-        <div>
-          <h2 class="st-tf-title">Eventos</h2>
-          <p class="st-hint">Define qué regalo o acción del live dispara tus acciones automáticamente.</p>
-        </div>
-        <div class="st-res-bar">
-          <input id="evt-search" class="st-search" type="search" placeholder="Buscar eventos..." />
-          <button id="evt-new-btn" type="button" class="st-btn st-btn-primary">+ Crear nuevo Evento</button>
-        </div>
-      </div>
-      <div class="st-table-wrap">
-        <table class="st-table">
-          <thead>
-            <tr>
-              <th>Controles</th>
-              <th>Activo</th>
-              <th>Usuario</th>
-              <th>Desencadenante</th>
-              <th>Acción(es)</th>
-            </tr>
-          </thead>
-          <tbody id="evt-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Controles rápidos -->
-    <section class="st-grid">
-      <div class="st-card">
-        <div class="st-card-head"><h2>🎯 Meta en vivo</h2><span id="goal-pct" class="st-pill">0%</span></div>
-        <div class="st-field"><label>Título</label><input id="goal-title" type="text" maxlength="60" /></div>
-        <div class="st-row">
-          <div class="st-field"><label>Actual</label><input id="goal-current" type="number" min="0" /></div>
-          <div class="st-field"><label>Objetivo</label><input id="goal-target" type="number" min="1" /></div>
-        </div>
-        <div class="st-bar-track"><div id="goal-bar" class="st-bar-fill"></div></div>
-        <div class="st-btn-row">
-          <button type="button" class="st-btn st-btn-ghost" data-gdelta="-1">-1</button>
-          <button type="button" class="st-btn st-btn-ghost" data-gdelta="1">+1</button>
-          <button type="button" class="st-btn st-btn-ghost" data-gdelta="5">+5</button>
-          <button type="button" class="st-btn st-btn-ghost" data-gdelta="10">+10</button>
-          <button type="button" id="goal-save-btn" class="st-btn st-btn-primary">Guardar</button>
-        </div>
-      </div>
-
-      <div class="st-card">
-        <div class="st-card-head"><h2>🔢 Contador en vivo</h2><span id="ctr-big" class="st-pill">0</span></div>
-        <div class="st-field"><label>Título</label><input id="ctr-title" type="text" maxlength="40" /></div>
-        <div class="st-field"><label>Valor</label><input id="ctr-value" type="number" /></div>
-        <div class="st-btn-row">
-          <button type="button" class="st-btn st-btn-ghost" data-cdelta="-1">-1</button>
-          <button type="button" class="st-btn st-btn-primary" data-cdelta="1">+1</button>
-          <button type="button" class="st-btn st-btn-ghost" data-cdelta="5">+5</button>
-          <button type="button" id="ctr-reset-btn" class="st-btn st-btn-danger">Reset</button>
-          <button type="button" id="ctr-save-btn" class="st-btn st-btn-ghost">Guardar</button>
-        </div>
-      </div>
-
-      <div class="st-card">
-        <div class="st-card-head"><h2>🚨 Lanzar alerta rápida</h2></div>
-        <form id="alert-form" class="st-form">
-          <div class="st-field"><label>Título</label><input id="al-title" type="text" maxlength="60" placeholder="¡Nuevo seguidor!" required /></div>
-          <div class="st-field"><label>Mensaje</label><input id="al-msg" type="text" maxlength="140" placeholder="Gracias por el apoyo 🔥" /></div>
-          <div class="st-row">
-            <div class="st-field">
-              <label>Estilo visual</label>
-              <select id="al-style" class="st-select" style="width:100%">
-                <option value="neon">Neon</option>
-                <option value="glass">Glass</option>
-                <option value="cyber">Cyberpunk</option>
-                <option value="minimal">Minimal</option>
-                <option value="gaming">Gaming</option>
-                <option value="gold">Gold VIP</option>
-              </select>
+    <!-- 2-Column Studio Workspace -->
+    <div class="st-workspace">
+      <!-- LEFT: Visual Screen + Layer Inspector -->
+      <aside class="st-studio-left">
+        <section class="st-card st-canvas-card">
+          <div class="st-card-head st-wrap">
+            <div>
+              <h2>🖥️ Pantalla en vivo</h2>
+              <p class="st-hint">Arrastra cada elemento. Cada acción tiene su propio lugar.</p>
             </div>
-            <div class="st-field">
-              <label>Animación</label>
-              <select id="al-anim" class="st-select" style="width:100%">
-                <option value="pop">Pop</option>
-                <option value="bounce">Bounce</option>
-                <option value="shake">Shake</option>
-                <option value="confetti">Confetti</option>
+            <div class="st-res-bar">
+              <select id="cv-res" class="st-select" aria-label="Resolución">
+                <option value="1080x1920">📱 1080×1920 (Vertical)</option>
+                <option value="1920x1080">🖥️ 1920×1080 (Horizontal)</option>
+                <option value="720x1280">📱 720×1280 (HD Vert.)</option>
+                <option value="1280x720">🖥️ 1280×720 (HD Horiz.)</option>
               </select>
+              <button id="cv-save-btn" type="button" class="st-btn st-btn-primary st-btn-sm">Guardar</button>
             </div>
-            <div class="st-field"><label>Duración (s)</label><input id="al-dur" type="number" min="1" max="60" value="6" /></div>
           </div>
-          <button type="submit" class="st-btn st-btn-primary">Probar alerta en pantalla</button>
-        </form>
-      </div>
 
-      <div class="st-card">
-        <div class="st-card-head"><h2>🎡 Ruleta en directo</h2><span id="wh-last-pill" class="st-pill">—</span></div>
-        <div class="st-wheel-preview-row">
-          <div class="st-mini-wheel">
-            <div class="st-mini-ptr">▼</div>
-            <div id="st-mini-rotor" class="st-mini-rotor"></div>
+          <div class="st-stage-wrap">
+            <div id="st-stage" class="st-stage" data-res="1080x1920">
+              <div class="st-stage-guides"></div>
+              <div id="st-stage-preview" class="st-stage-preview"></div>
+              <div id="st-stage-nodes" class="st-stage-nodes"></div>
+            </div>
           </div>
-          <div class="st-field" style="flex:1">
-            <label>Premios (uno por línea)</label>
-            <textarea id="wh-prizes" rows="5"></textarea>
+
+          <!-- Selected Layer Quick Bar -->
+          <div id="st-sel-bar" class="st-sel-bar">
+            <span id="st-sel-name" class="st-sel-title">Selecciona una capa</span>
+            <div id="st-sel-actions" class="st-sel-actions"></div>
+          </div>
+
+          <!-- Grouped Layer Inspector -->
+          <div class="st-inspector">
+            <div class="st-group-block">
+              <div class="st-group-head">
+                <span>⚡ CAPAS DE ACCIONES</span>
+                <button id="layers-add-btn" type="button" class="st-btn-mini">+ Acción</button>
+              </div>
+              <div id="st-layers-actions" class="st-layers-scroll"></div>
+            </div>
+
+            <div class="st-group-block">
+              <div class="st-group-head">
+                <span>🎛️ WIDGETS FIJOS</span>
+              </div>
+              <div id="st-layers-widgets" class="st-layers-scroll st-layers-short"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- RIGHT: Tabbed Control Center -->
+      <section class="st-studio-right">
+        <nav class="st-tabs" role="tablist">
+          <button type="button" class="st-tab is-active" data-tab="automation">⚡ Acciones y Eventos</button>
+          <button type="button" class="st-tab" data-tab="widgets">🎛️ Widgets</button>
+          <button type="button" class="st-tab" data-tab="polls">📊 Encuesta Chat</button>
+          <button type="button" class="st-tab" data-tab="connect">🔌 Conexión</button>
+        </nav>
+
+        <!-- TAB 1: ACCIONES Y EVENTOS -->
+        <div id="tab-automation" class="st-tab-panel">
+          <div class="st-flow-banner">
+            <div class="st-flow-step"><span>1</span> Crea una <strong>Acción</strong> y ubícala en la pantalla</div>
+            <div class="st-flow-arrow">→</div>
+            <div class="st-flow-step"><span>2</span> Asígnala a un <strong>Evento</strong> (Rosa, Follow, GG…)</div>
+          </div>
+
+          <!-- Acciones -->
+          <section class="st-card">
+            <div class="st-card-head st-wrap">
+              <div>
+                <h2>⚡ Acciones <span id="act-count-badge" class="st-pill">0</span></h2>
+                <p class="st-hint">Efectos visuales, sonidos, videos, puntos o giros con posición propia.</p>
+              </div>
+              <div class="st-res-bar">
+                <input id="act-search" class="st-search" type="search" placeholder="Buscar acción…" />
+                <button id="act-new-btn" type="button" class="st-btn st-btn-primary">+ Nueva Acción</button>
+              </div>
+            </div>
+            <div id="act-list" class="st-list-scroll"></div>
+          </section>
+
+          <!-- Eventos -->
+          <section class="st-card">
+            <div class="st-card-head st-wrap">
+              <div>
+                <h2>🎯 Eventos del Live <span id="evt-count-badge" class="st-pill">0</span></h2>
+                <p class="st-hint">Cuando ocurre el regalo o follow en vivo, dispara sus acciones vinculadas.</p>
+              </div>
+              <div class="st-res-bar">
+                <input id="evt-search" class="st-search" type="search" placeholder="Buscar evento…" />
+                <button id="evt-new-btn" type="button" class="st-btn st-btn-primary">+ Nuevo Evento</button>
+              </div>
+            </div>
+            <div id="evt-list" class="st-list-scroll"></div>
+          </section>
+        </div>
+
+        <!-- TAB 2: WIDGETS EN VIVO -->
+        <div id="tab-widgets" class="st-tab-panel" hidden>
+          <div class="st-grid-2">
+            <!-- Meta -->
+            <div class="st-card">
+              <div class="st-card-head">
+                <h2>🎯 Meta en vivo</h2>
+                <span id="goal-pct" class="st-pill">0%</span>
+              </div>
+              <div class="st-field"><label>Título</label><input id="goal-title" type="text" maxlength="60" /></div>
+              <div class="st-row">
+                <div class="st-field"><label>Actual</label><input id="goal-current" type="number" min="0" /></div>
+                <div class="st-field"><label>Objetivo</label><input id="goal-target" type="number" min="1" /></div>
+              </div>
+              <div class="st-bar-track"><div id="goal-bar" class="st-bar-fill"></div></div>
+              <div class="st-btn-row">
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-gdelta="-1">-1</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-gdelta="1">+1</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-gdelta="5">+5</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-gdelta="10">+10</button>
+                <button type="button" id="goal-save-btn" class="st-btn st-btn-primary st-btn-sm">Guardar</button>
+              </div>
+            </div>
+
+            <!-- Contador -->
+            <div class="st-card">
+              <div class="st-card-head">
+                <h2>🔢 Contador</h2>
+                <span id="ctr-big" class="st-pill">0</span>
+              </div>
+              <div class="st-field"><label>Título</label><input id="ctr-title" type="text" maxlength="40" /></div>
+              <div class="st-field"><label>Valor actual</label><input id="ctr-value" type="number" /></div>
+              <div class="st-btn-row">
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-cdelta="-1">-1</button>
+                <button type="button" class="st-btn st-btn-primary st-btn-sm" data-cdelta="1">+1</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-cdelta="5">+5</button>
+                <button type="button" id="ctr-reset-btn" class="st-btn st-btn-danger st-btn-sm">Reset</button>
+                <button type="button" id="ctr-save-btn" class="st-btn st-btn-ghost st-btn-sm">Guardar</button>
+              </div>
+            </div>
+
+            <!-- Ruleta -->
+            <div class="st-card">
+              <div class="st-card-head">
+                <h2>🎡 Ruleta</h2>
+                <span id="wh-last-pill" class="st-pill">—</span>
+              </div>
+              <div class="st-wheel-preview-row">
+                <div class="st-mini-wheel">
+                  <div class="st-mini-ptr">▼</div>
+                  <div id="st-mini-rotor" class="st-mini-rotor"></div>
+                </div>
+                <div class="st-field">
+                  <label>Premios (1 por línea)</label>
+                  <textarea id="wh-prizes" rows="5"></textarea>
+                </div>
+              </div>
+              <div class="st-btn-row">
+                <button type="button" id="wh-save-btn" class="st-btn st-btn-ghost st-btn-sm">Guardar premios</button>
+                <button type="button" id="wh-spin-btn" class="st-btn st-btn-primary st-btn-sm">🎡 Girar ahora</button>
+              </div>
+            </div>
+
+            <!-- Alerta Rápida -->
+            <div class="st-card">
+              <div class="st-card-head">
+                <h2>📢 Alerta Rápida</h2>
+                <span class="st-hint">Usa la capa "📢 Alerta Rápida"</span>
+              </div>
+              <form id="alert-form" class="st-form">
+                <div class="st-field"><label>Título</label><input id="al-title" type="text" maxlength="60" placeholder="¡Bienvenidos al Live!" required /></div>
+                <div class="st-field"><label>Mensaje</label><input id="al-msg" type="text" maxlength="140" placeholder="Gracias por estar aquí 🔥" /></div>
+                <div class="st-row">
+                  <div class="st-field">
+                    <label>Estilo</label>
+                    <select id="al-style" class="st-select">
+                      <option value="neon">Neon</option>
+                      <option value="glass">Glass</option>
+                      <option value="cyber">Cyberpunk</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="gaming">Gaming</option>
+                      <option value="gold">Gold VIP</option>
+                    </select>
+                  </div>
+                  <div class="st-field">
+                    <label>Animación</label>
+                    <select id="al-anim" class="st-select">
+                      <option value="pop">Pop</option>
+                      <option value="bounce">Bounce</option>
+                      <option value="shake">Shake</option>
+                      <option value="confetti">Confetti</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="st-row">
+                  <div class="st-field">
+                    <label>Sonido</label>
+                    <select id="al-sound-preset" class="st-select">
+                      <option value="preset:chime">🔔 Campanilla</option>
+                      <option value="preset:coin">🪙 Moneda</option>
+                      <option value="preset:victory">🏆 Victoria</option>
+                      <option value="preset:laser">⚡ Láser</option>
+                      <option value="preset:pop">🫧 Pop</option>
+                      <option value="preset:horn">📯 Bocina</option>
+                      <option value="preset:none">🔇 Silencio</option>
+                    </select>
+                  </div>
+                  <div class="st-field" style="max-width:105px">
+                    <label>Dur. (s)</label>
+                    <input id="al-dur" type="number" min="1" max="60" value="5" />
+                  </div>
+                </div>
+                <button type="submit" class="st-btn st-btn-primary">📢 Enviar alerta rápida</button>
+              </form>
+            </div>
           </div>
         </div>
-        <div class="st-btn-row">
-          <button type="button" id="wh-save-btn" class="st-btn st-btn-ghost">Guardar premios</button>
-          <button type="button" id="wh-spin-btn" class="st-btn st-btn-primary">🎡 Girar en pantalla</button>
-        </div>
-      </div>
-    </section>
 
-    <!-- Encuestas del Chat TikTok LIVE -->
-    <section class="st-card">
-      <div class="st-card-head st-wrap">
-        <div>
-          <h2>📊 Encuestas del Chat TikTok LIVE</h2>
-          <p class="st-hint">Los viewers votan escribiendo <code>!1</code>, <code>!2</code>, <code>1</code>, <code>2</code> o el nombre de la opción vía webhook <code>POST /api/stream/chat</code>.</p>
-        </div>
-        <span id="lp-status-pill" class="st-pill">Oculta</span>
-      </div>
-      <div class="st-row">
-        <div class="st-field" style="flex:2"><label>Pregunta</label><input id="lp-question" maxlength="80" placeholder="¿Qué jugamos hoy?" /></div>
-        <div class="st-field">
-          <label>Estilo visual</label>
-          <select id="lp-style" class="st-select" style="width:100%">
-            <option value="bars">Barras</option>
-            <option value="versus">Versus 1v1</option>
-            <option value="pills">Píldoras</option>
-            <option value="minimal">Minimal</option>
-          </select>
-        </div>
-      </div>
-      <div class="st-field">
-        <label>Opciones (una por línea, se asignan !1, !2, ...)</label>
-        <textarea id="lp-options" rows="3" placeholder="Minecraft&#10;Roblox"></textarea>
-      </div>
-      <div class="st-btn-row">
-        <button id="lp-toggle-btn" type="button" class="st-btn st-btn-primary">Activar en pantalla</button>
-        <button id="lp-save-btn" type="button" class="st-btn st-btn-ghost">Guardar encuesta</button>
-        <button id="lp-reset-btn" type="button" class="st-btn st-btn-danger">Reiniciar votos</button>
-      </div>
-      <div id="lp-votes-preview" class="st-btn-row"></div>
-      <div class="st-copy-row">
-        <strong style="min-width:auto">CHAT</strong>
-        <code id="chat-webhook-url"></code>
-        <button id="copy-chat-webhook-btn" type="button" class="st-btn st-btn-ghost">Copiar</button>
-      </div>
-      <pre class="st-code">{"user":"Juan","text":"!1"}</pre>
-    </section>
+        <!-- TAB 3: ENCUESTAS CHAT -->
+        <div id="tab-polls" class="st-tab-panel" hidden>
+          <section class="st-card">
+            <div class="st-card-head st-wrap">
+              <div>
+                <h2>📊 Encuesta en vivo por Chat</h2>
+                <p class="st-hint">El chat vota con <code>!1</code>, <code>!2</code>, <code>1</code>, <code>2</code> o el texto de la opción.</p>
+              </div>
+              <span id="lp-status-pill" class="st-pill">Oculta</span>
+            </div>
 
-    <!-- Webhook -->
-    <section class="st-card">
-      <div class="st-card-head"><h2>⚡ Webhook para TikFinity / Bots externos</h2></div>
-      <p class="st-hint">Envía un <code>POST</code> para disparar tus <strong>Eventos</strong> configurados:</p>
-      <div class="st-copy-row">
-        <code id="webhook-url"></code>
-        <button id="copy-webhook-btn" type="button" class="st-btn st-btn-ghost">Copiar</button>
-      </div>
-      <pre class="st-code">{"trigger_type":"gift_rose","user":"Juan","coins":1}</pre>
-    </section>
+            <div class="st-row">
+              <div class="st-field" style="flex:2">
+                <label>Pregunta</label>
+                <input id="lp-question" maxlength="80" placeholder="¿Qué jugamos hoy?" />
+              </div>
+              <div class="st-field">
+                <label>Diseño en pantalla</label>
+                <select id="lp-style" class="st-select">
+                  <option value="bars">📊 Barras</option>
+                  <option value="versus">⚔️ Versus 1v1</option>
+                  <option value="pills">💊 Píldoras</option>
+                  <option value="minimal">🖤 Minimal</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="st-field">
+              <label>Opciones (una por línea — máx. 6)</label>
+              <textarea id="lp-options" rows="4" placeholder="Minecraft&#10;Roblox"></textarea>
+            </div>
+
+            <div class="st-btn-row">
+              <button id="lp-toggle-btn" type="button" class="st-btn st-btn-primary">Mostrar en pantalla</button>
+              <button id="lp-save-btn" type="button" class="st-btn st-btn-ghost">Guardar cambios</button>
+              <button id="lp-reset-btn" type="button" class="st-btn st-btn-danger">Reiniciar votos</button>
+            </div>
+
+            <div class="st-poll-live-box">
+              <div class="st-group-head"><span>RESULTADOS EN TIEMPO REAL (CLIC PARA PROBAR +1)</span></div>
+              <div id="lp-votes-preview" class="st-poll-bars"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 4: CONEXIÓN Y SIMULADOR -->
+        <div id="tab-connect" class="st-tab-panel" hidden>
+          <section class="st-card">
+            <div class="st-card-head">
+              <h2>🧪 Simulador rápido en 1 clic</h2>
+            </div>
+            <p class="st-hint">Dispara eventos reales para verificar posiciones, audio y puntos sin estar en directo.</p>
+            <div class="st-btn-row">
+              <button type="button" class="st-btn st-btn-primary" data-quick-sim="gift_rose">🌹 Simular Rosa</button>
+              <button type="button" class="st-btn st-btn-ghost" data-quick-sim="gift_gg">🎮 Simular GG</button>
+              <button type="button" class="st-btn st-btn-ghost" data-quick-sim="follow">➕ Simular Follow</button>
+              <button type="button" id="sim-chat-vote-btn" class="st-btn st-btn-ghost">💬 Simular Voto !1</button>
+            </div>
+          </section>
+
+          <section class="st-card">
+            <div class="st-card-head"><h2>⚡ Webhook de Eventos (TikFinity / Streamer.bot)</h2></div>
+            <p class="st-hint">Envía un <code>POST</code> para disparar tus Eventos automáticamente:</p>
+            <div class="st-copy-row">
+              <code id="webhook-url"></code>
+              <button id="copy-webhook-btn" type="button" class="st-btn st-btn-ghost st-btn-sm">Copiar</button>
+            </div>
+            <pre class="st-code">{"trigger_type":"gift_rose","user":"KoorzhaFan","gift":"Rosa"}</pre>
+          </section>
+
+          <section class="st-card">
+            <div class="st-card-head"><h2>💬 Webhook de Chat (Encuestas en vivo)</h2></div>
+            <p class="st-hint">Envía mensajes del chat de TikTok LIVE para sumar votos en tiempo real:</p>
+            <div class="st-copy-row">
+              <code id="chat-webhook-url"></code>
+              <button id="copy-chat-webhook-btn" type="button" class="st-btn st-btn-ghost st-btn-sm">Copiar</button>
+            </div>
+            <pre class="st-code">{"user":"Viewer123","text":"!1"}</pre>
+          </section>
+        </div>
+      </section>
+    </div>
   </main>
 
-  <!-- Modal: Acción -->
+  <!-- MODAL: ACCIÓN -->
   <div id="act-modal" class="st-modal-bg" hidden>
     <form id="act-form" class="st-modal">
       <div class="st-card-head">
-        <h2 id="act-modal-title">Nueva Acción</h2>
-        <button type="button" class="st-btn st-btn-ghost" data-close="act-modal">✕</button>
+        <h2 id="act-modal-title">Configurar Acción</h2>
+        <button type="button" class="st-ic-btn" data-close="act-modal" aria-label="Cerrar">✕</button>
       </div>
       <input type="hidden" id="af-id" />
-      <div class="st-row">
-        <div class="st-field"><label>Nombre</label><input id="af-name" required maxlength="40" placeholder="rosa" /></div>
-        <div class="st-field">
-          <label>Pantalla</label>
-          <select id="af-screen" class="st-select" style="width:100%">
-            <option>Screen 1</option>
-            <option>Screen 2</option>
-          </select>
+
+      <!-- Live Alert Preview inside Modal -->
+      <div class="st-modal-preview-wrap">
+        <span class="st-preview-tag">VISTA PREVIA</span>
+        <div id="af-live-preview" class="pv-alert style-neon">
+          <strong id="af-pv-title">🌹 ¡Gift Rosa!</strong>
+          <span id="af-pv-msg">Koorzha envió una Rosa</span>
         </div>
       </div>
+
       <div class="st-row">
-        <div class="st-field"><label>Duración (seg.)</label><input id="af-dur" type="number" min="1" max="60" value="8" /></div>
-        <div class="st-field"><label>Puntos Meta +/-</label><input id="af-pts" type="number" value="0" /></div>
-        <div class="st-field"><label>Contador +/-</label><input id="af-ctr" type="number" value="0" /></div>
+        <div class="st-field" style="flex:2">
+          <label>Nombre de la Acción (crea su propia capa)</label>
+          <input id="af-name" required maxlength="40" placeholder="Ej: rosa, follow, león…" />
+        </div>
+        <div class="st-field" style="max-width:110px">
+          <label>Duración (s)</label>
+          <input id="af-dur" type="number" min="1" max="60" value="8" />
+        </div>
       </div>
+
       <div class="st-row">
         <div class="st-field">
           <label>Estilo visual</label>
-          <select id="af-style" class="st-select" style="width:100%">
-            <option value="neon">Neon</option>
-            <option value="glass">Glass</option>
-            <option value="cyber">Cyberpunk</option>
-            <option value="minimal">Minimal</option>
-            <option value="gaming">Gaming</option>
-            <option value="gold">Gold VIP</option>
+          <select id="af-style" class="st-select">
+            <option value="neon">✨ Neon</option>
+            <option value="glass">🧊 Glass</option>
+            <option value="cyber">⚡ Cyberpunk</option>
+            <option value="minimal">🖤 Minimal</option>
+            <option value="gaming">🎮 Gaming</option>
+            <option value="gold">👑 Gold VIP</option>
           </select>
         </div>
         <div class="st-field">
           <label>Animación</label>
-          <select id="af-anim" class="st-select" style="width:100%">
+          <select id="af-anim" class="st-select">
             <option value="pop">Pop</option>
             <option value="bounce">Bounce</option>
             <option value="shake">Shake</option>
-            <option value="confetti">Confetti</option>
+            <option value="confetti">Confetti 🎉</option>
           </select>
         </div>
-        <div class="st-field" style="justify-content:flex-end">
-          <label><input id="af-wheel" type="checkbox" /> Girar ruleta</label>
-          <label><input id="af-enabled" type="checkbox" checked /> Habilitada</label>
+      </div>
+
+      <div class="st-row">
+        <div class="st-field"><label>Título en pantalla (usa {user} y {gift})</label><input id="af-title" maxlength="80" placeholder="🌹 ¡{user} envió una Rosa!" /></div>
+      </div>
+      <div class="st-field"><label>Mensaje secundario (opcional)</label><input id="af-msg" maxlength="160" placeholder="¡Gracias por apoyar el stream!" /></div>
+
+      <!-- Audio Section with Presets + MyInstants Auto-Resolver -->
+      <div class="st-audio-box">
+        <div class="st-row" style="align-items:flex-end">
+          <div class="st-field">
+            <label>🔊 Sonido de la alerta</label>
+            <select id="af-sound-mode" class="st-select">
+              <option value="preset:chime">🔔 Campanilla (Default)</option>
+              <option value="preset:coin">🪙 Moneda Retro</option>
+              <option value="preset:victory">🏆 Fanfarria Victoria</option>
+              <option value="preset:laser">⚡ Láser Sci-Fi</option>
+              <option value="preset:pop">🫧 Burbuja Pop</option>
+              <option value="preset:horn">📯 Bocina Hype</option>
+              <option value="preset:none">🔇 Sin sonido</option>
+              <option value="custom">🔗 Link MP3 o MyInstants</option>
+            </select>
+          </div>
+          <button type="button" id="af-sound-test-btn" class="st-btn st-btn-ghost st-btn-sm">🔊 Probar audio</button>
+        </div>
+        <div id="af-sound-url-wrap" class="st-field" hidden>
+          <label>Pega link directo .mp3 o link de página de MyInstants</label>
+          <input id="af-sound" placeholder="https://www.myinstants.com/es/instant/... o https://...mp3" />
         </div>
       </div>
-      <div class="st-field"><label>Título de alerta (usa {user} y {gift})</label><input id="af-title" maxlength="80" placeholder="🌹 ¡Gift Rosa!" /></div>
-      <div class="st-field"><label>Mensaje</label><input id="af-msg" maxlength="160" placeholder="{user} envió una Rosa" /></div>
-      <div class="st-field"><label>URL de Video (.mp4 / .webm)</label><input id="af-video" placeholder="https://..." /></div>
-      <div class="st-field"><label>URL de Imagen / GIF</label><input id="af-img" placeholder="https://..." /></div>
-      <div class="st-field"><label>URL de Sonido (.mp3 / .wav)</label><input id="af-sound" placeholder="https://..." /></div>
-      <div class="st-btn-row" style="justify-content:flex-end;margin-top:.4rem">
+
+      <div class="st-row">
+        <div class="st-field"><label>🎬 URL Video (.mp4 / .webm)</label><input id="af-video" placeholder="https://..." /></div>
+        <div class="st-field"><label>🖼️ URL Imagen / GIF</label><input id="af-img" placeholder="https://..." /></div>
+      </div>
+
+      <div class="st-row">
+        <div class="st-field"><label>🎯 Sumar a Meta (+/-)</label><input id="af-pts" type="number" value="0" /></div>
+        <div class="st-field"><label>🔢 Sumar a Contador (+/-)</label><input id="af-ctr" type="number" value="0" /></div>
+        <div class="st-field st-switches-col">
+          <label class="st-chk-pill"><input id="af-wheel" type="checkbox" /> 🎡 Girar ruleta</label>
+          <label class="st-chk-pill"><input id="af-enabled" type="checkbox" checked /> ✓ Activa</label>
+        </div>
+      </div>
+
+      <input type="hidden" id="af-screen" value="Screen 1" />
+
+      <div class="st-btn-row" style="justify-content:flex-end;margin-top:.35rem">
         <button type="button" class="st-btn st-btn-ghost" data-close="act-modal">Cancelar</button>
         <button type="submit" class="st-btn st-btn-primary">Guardar Acción</button>
       </div>
     </form>
   </div>
 
-  <!-- Modal: Evento -->
+  <!-- MODAL: EVENTO -->
   <div id="evt-modal" class="st-modal-bg" hidden>
     <form id="evt-form" class="st-modal">
       <div class="st-card-head">
-        <h2 id="evt-modal-title">Nuevo Evento</h2>
-        <button type="button" class="st-btn st-btn-ghost" data-close="evt-modal">✕</button>
+        <h2 id="evt-modal-title">Configurar Evento</h2>
+        <button type="button" class="st-ic-btn" data-close="evt-modal" aria-label="Cerrar">✕</button>
       </div>
       <input type="hidden" id="ef-id" />
       <div class="st-row">
-        <div class="st-field"><label>Usuario (Any = cualquiera)</label><input id="ef-user" value="Any" maxlength="40" /></div>
-        <div class="st-field" style="justify-content:flex-end"><label><input id="ef-active" type="checkbox" checked /> Evento activo</label></div>
+        <div class="st-field">
+          <label>Desencadenante del Live</label>
+          <select id="ef-trigger" class="st-select">
+            <option value="gift_rose">🌹 Gift Rosa</option>
+            <option value="gift_gg">🎮 Gift GG</option>
+            <option value="gift_20">💰 Gift 20+ Coins</option>
+            <option value="gift_popular">🎉 Gift Hazte popular</option>
+            <option value="gift_love">🥰 Gift Quiéreme</option>
+            <option value="follow">➕ Nuevo Follow</option>
+            <option value="like_100">❤️ 100 Likes</option>
+            <option value="sub">⭐ Suscripción</option>
+            <option value="comment">💬 Comentario clave</option>
+          </select>
+        </div>
+        <div class="st-field" style="max-width:170px">
+          <label>Usuario (Any = todos)</label>
+          <input id="ef-user" value="Any" maxlength="40" />
+        </div>
       </div>
+
       <div class="st-field">
-        <label>Desencadenante</label>
-        <select id="ef-trigger" class="st-select" style="width:100%">
-          <option value="gift_rose">🌹 Gift Rosa</option>
-          <option value="gift_20">💰 Gift 20+ Coins</option>
-          <option value="gift_popular">🎉 Gift Hazte popular</option>
-          <option value="gift_gg">🎮 Gift GG</option>
-          <option value="gift_love">🥰 Gift Quiéreme</option>
-          <option value="follow">➕ Nuevo Follow</option>
-          <option value="like_100">❤️ 100 Likes</option>
-          <option value="sub">⭐ Nueva Suscripción</option>
-          <option value="comment">💬 Comentario clave</option>
-        </select>
-      </div>
-      <div class="st-field">
-        <label>Acciones que se ejecutarán</label>
+        <label>Acciones que se dispararán al mismo tiempo</label>
         <div id="ef-actions-box" class="st-checks-box"></div>
       </div>
-      <div class="st-btn-row" style="justify-content:flex-end;margin-top:.4rem">
+
+      <label class="st-chk-pill" style="align-self:flex-start">
+        <input id="ef-active" type="checkbox" checked /> Evento activo
+      </label>
+
+      <div class="st-btn-row" style="justify-content:flex-end;margin-top:.35rem">
         <button type="button" class="st-btn st-btn-ghost" data-close="evt-modal">Cancelar</button>
         <button type="submit" class="st-btn st-btn-primary">Guardar Evento</button>
       </div>
     </form>
   </div>
 
-  <div id="st-toast" class="st-toast" hidden>Copiado</div>
+  <div id="st-toast" class="st-toast" hidden>Guardado</div>
   <script src="/stream.js"></script>
 </body>
 </html>
