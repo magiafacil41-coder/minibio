@@ -717,10 +717,74 @@ async function handleAnalytics(req, env) {
   return json({ ok: true, range, generated_at: new Date().toISOString(), summary: { views: v, clicks: c, ctr: v > 0 ? Number(((c / v) * 100).toFixed(1)) : 0, reactions: Number(s.reactions || 0), views_today: Number(t.views_today || 0), clicks_today: Number(t.clicks_today || 0) }, daily: (dr.results || []).reverse(), links: lr.results || [], grids: gr.results || [], referrers: rr.results || [], devices: devr.results || [], countries: cr.results || [], recent: rec.results || [], qa: qar.results || [], subscribers: subr.results || [], spins: spinr.results || [], poll: pollr.results || [] });
 }
 
+async function getQaInboxPayload(env) {
+  const [listRes, countRes] = await env.DB.batch([
+    env.DB.prepare(
+      "SELECT id, widget_id, message, COALESCE(country,'XX') AS country, COALESCE(device,'Mobile') AS device, created_at, COALESCE(is_read,0) AS is_read, COALESCE(is_pinned,0) AS is_pinned FROM qa_messages ORDER BY is_pinned DESC, id DESC LIMIT 300"
+    ),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(is_read,0) = 0 THEN 1 ELSE 0 END) AS unread FROM qa_messages"
+    ),
+  ]);
+  const c = countRes.results?.[0] || {};
+  const items = (listRes.results || []).map((r) => ({
+    id: Number(r.id),
+    widget_id: r.widget_id || "qa",
+    message: r.message || "",
+    country: r.country || "XX",
+    device: r.device || "Mobile",
+    created_at: r.created_at || "",
+    is_read: Number(r.is_read) ? 1 : 0,
+    is_pinned: Number(r.is_pinned) ? 1 : 0,
+  }));
+  return {
+    ok: true,
+    items,
+    total_count: Number(c.total || 0),
+    unread_count: Number(c.unread || 0),
+  };
+}
+
+async function handleQaApi(path, req, env) {
+  if (path === "/api/qa" && req.method === "GET") {
+    return json(await getQaInboxPayload(env));
+  }
+  if (path === "/api/qa/read-all" && req.method === "POST") {
+    await env.DB.prepare("UPDATE qa_messages SET is_read = 1 WHERE COALESCE(is_read,0) = 0").run();
+    return json(await getQaInboxPayload(env));
+  }
+  if (path === "/api/qa/update" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024);
+    if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const id = Math.round(Number(p.data?.id || 0));
+    if (!id) return json({ ok: false, error: "id required" }, 400);
+    if (typeof p.data?.is_read !== "undefined") {
+      await env.DB.prepare("UPDATE qa_messages SET is_read = ? WHERE id = ?")
+        .bind(p.data.is_read ? 1 : 0, id)
+        .run();
+    }
+    if (typeof p.data?.is_pinned !== "undefined") {
+      await env.DB.prepare("UPDATE qa_messages SET is_pinned = ? WHERE id = ?")
+        .bind(p.data.is_pinned ? 1 : 0, id)
+        .run();
+    }
+    return json(await getQaInboxPayload(env));
+  }
+  if (path === "/api/qa/delete" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024);
+    if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const id = Math.round(Number(p.data?.id || 0));
+    if (!id) return json({ ok: false, error: "id required" }, 400);
+    await env.DB.prepare("DELETE FROM qa_messages WHERE id = ?").bind(id).run();
+    return json(await getQaInboxPayload(env));
+  }
+  return json({ ok: false, error: "Not found" }, 404);
+}
+
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=13`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=14`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
@@ -734,6 +798,7 @@ export default {
         return await serveAsset(authed ? "/stream" : "/stream-login");
       }
       if (path.startsWith("/api/stream/")) return await handleStreamApi(path, req, env);
+      if (path === "/api/qa" || path.startsWith("/api/qa/")) return await handleQaApi(path, req, env);
       if (path === "/api/bio" && req.method === "GET") return await handleGetBio(env);
       if (path === "/api/bio/save" && req.method === "POST") return await handleSaveBio(req, env);
       if (path === "/api/track" && req.method === "POST") return await handleTrack(req, env);
