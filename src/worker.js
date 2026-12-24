@@ -17,7 +17,8 @@ const ASSET_ROUTES = {
   "/analytics.js": { file: "analytics.js", type: "application/javascript; charset=utf-8" },
   "/stream": { file: "stream.html", type: "text/html; charset=utf-8" },
   "/stream/": { file: "stream.html", type: "text/html; charset=utf-8" },
-  "/stream-login": { file: "stream-login.html", type: "text/html; charset=utf-8" },
+  "/stream-login": { file: "pin-login.html", type: "text/html; charset=utf-8" },
+  "/pin-login": { file: "pin-login.html", type: "text/html; charset=utf-8" },
   "/stream.css": { file: "stream.css", type: "text/css; charset=utf-8" },
   "/stream.js": { file: "stream.js", type: "application/javascript; charset=utf-8" },
   "/overlay/all": { file: "overlay.html", type: "text/html; charset=utf-8" },
@@ -157,6 +158,99 @@ async function verifyStreamKey(req, env) {
     128
   );
   return timingSafeEq(provided, expected);
+}
+
+async function computeAdminToken(env) {
+  const pin = String(env.ADMIN_PIN || "");
+  if (!pin) return "";
+  const secretMaterial = `${pin}:${String(env.STREAM_KEY || "mb")}:minibio-v1`;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secretMaterial),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode("admin-session"));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function verifyAdminAccess(req, env) {
+  const expectedToken = await computeAdminToken(env);
+  if (!expectedToken) return false;
+  const cookieToken = cleanStr(getCookieValue(req, "mb_admin_session"), 128);
+  return timingSafeEq(cookieToken, expectedToken);
+}
+
+async function verifyStreamOrAdmin(req, env) {
+  if (await verifyAdminAccess(req, env)) return true;
+  return await verifyStreamKey(req, env);
+}
+
+async function handleAuthApi(path, req, env) {
+  if (path === "/api/auth/logout" && req.method === "POST") {
+    const headers = new Headers(JSON_HEADERS);
+    headers.append("set-cookie", "mb_admin_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    headers.append("set-cookie", "mb_stream_key=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+  }
+
+  if (path === "/api/auth/login" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024);
+    if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const providedPin = cleanStr(String(p.data?.pin || ""), 16).replace(/\D/g, "");
+    const expectedPin = String(env.ADMIN_PIN || "");
+    if (!expectedPin) return json({ ok: false, error: "PIN not configured" }, 500);
+
+    const ip = cleanStr(req.headers.get("cf-connecting-ip") || "global", 64) || "global";
+    const nowSec = Math.floor(Date.now() / 1000);
+    const WINDOW_SEC = 900; // 15 minutes
+    const MAX_FAILS = 5;
+
+    await env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS auth_attempts (ip TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL DEFAULT 0)"
+    ).run();
+    const row = await env.DB.prepare("SELECT fails, window_start FROM auth_attempts WHERE ip = ?").bind(ip).first();
+    const inWindow = row && nowSec - Number(row.window_start || 0) < WINDOW_SEC;
+    const curFails = inWindow ? Number(row.fails || 0) : 0;
+
+    if (curFails >= MAX_FAILS) {
+      return json({ ok: false, error: "Bloqueado temporalmente. Espera 15 minutos." }, 429);
+    }
+
+    if (!timingSafeEq(providedPin, expectedPin)) {
+      const nextFails = curFails + 1;
+      const winStart = inWindow ? Number(row.window_start) : nowSec;
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO auth_attempts (ip, fails, window_start) VALUES (?, ?, ?)"
+      )
+        .bind(ip, nextFails, winStart)
+        .run();
+      return json(
+        {
+          ok: false,
+          error: "Código incorrecto",
+          remaining: Math.max(0, MAX_FAILS - nextFails),
+        },
+        401
+      );
+    }
+
+    await env.DB.prepare("DELETE FROM auth_attempts WHERE ip = ?").bind(ip).run();
+    const token = await computeAdminToken(env);
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        ...JSON_HEADERS,
+        "set-cookie": `mb_admin_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+      },
+    });
+  }
+
+  return json({ ok: false, error: "Not found" }, 404);
 }
 
 async function getStreamActions(env) {
@@ -356,12 +450,12 @@ async function handleStreamApi(path, req, env) {
     });
   }
 
-  if (!(await verifyStreamKey(req, env))) return json({ ok: false, error: "Unauthorized" }, 401);
+  if (!(await verifyStreamOrAdmin(req, env))) return json({ ok: false, error: "Unauthorized" }, 401);
 
   if (path === "/api/stream/state" && req.method === "GET") {
     const [actions, events] = await Promise.all([getStreamActions(env), getStreamEvents(env)]);
     const state = await getStreamStateRow(env, actions);
-    return json({ ok: true, state, actions, events });
+    return json({ ok: true, state, actions, events, stream_key: String(env.STREAM_KEY || "") });
   }
 
   if (path === "/api/stream/resolve-audio" && req.method === "POST") {
@@ -784,7 +878,7 @@ async function handleQaApi(path, req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=14`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=15`, { cf: { cacheTtl: 15, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
@@ -793,20 +887,40 @@ export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
     try {
-      if (path === "/stream" || path === "/stream/") {
-        const authed = await verifyStreamKey(req, env);
-        return await serveAsset(authed ? "/stream" : "/stream-login");
-      }
-      if (path.startsWith("/api/stream/")) return await handleStreamApi(path, req, env);
-      if (path === "/api/qa" || path.startsWith("/api/qa/")) return await handleQaApi(path, req, env);
+      // 1. Strictly whitelisted PUBLIC routes (/koorzha + public bio widgets)
+      if (path === "/koorzha" || path === "/koorzha/") return await serveAsset("/koorzha");
+      if (path === "/bio.css" || path === "/renderer.js") return await serveAsset(path);
       if (path === "/api/bio" && req.method === "GET") return await handleGetBio(env);
-      if (path === "/api/bio/save" && req.method === "POST") return await handleSaveBio(req, env);
       if (path === "/api/track" && req.method === "POST") return await handleTrack(req, env);
       if (path === "/api/widget/state" && req.method === "GET") return await handleWidgetState(req, env);
       if (path === "/api/widget/vote" && req.method === "POST") return await handleWidgetVote(req, env);
       if (path === "/api/widget/spin" && req.method === "POST") return await handleWidgetSpin(req, env);
       if (path === "/api/widget/qa" && req.method === "POST") return await handleWidgetQa(req, env);
       if (path === "/api/widget/subscribe" && req.method === "POST") return await handleWidgetSubscribe(req, env);
+      if (path === "/api/auth/login" || path === "/api/auth/logout") return await handleAuthApi(path, req, env);
+
+      // 2. OBS / TikTok LIVE Studio Overlay & Stream APIs (require Admin PIN session OR STREAM_KEY)
+      if (path.startsWith("/overlay/")) {
+        const allowed = await verifyStreamOrAdmin(req, env);
+        return await serveAsset(allowed && ASSET_ROUTES[path] ? path : "/pin-login");
+      }
+      if (path.startsWith("/api/stream/")) return await handleStreamApi(path, req, env);
+
+      // 3. Everything else on the entire domain requires the 6-digit Admin PIN
+      const isAdmin = await verifyAdminAccess(req, env);
+      if (!isAdmin) {
+        if (path.startsWith("/api/") || /\.(js|css|json|map|png|jpg|svg|ico)$/i.test(path)) {
+          return json({ ok: false, error: "Unauthorized" }, 401);
+        }
+        return await serveAsset("/pin-login");
+      }
+
+      // 4. Authenticated Admin routes
+      if (path === "/bio.html") {
+        return Response.redirect(new URL("/koorzha", req.url).toString(), 302);
+      }
+      if (path === "/api/qa" || path.startsWith("/api/qa/")) return await handleQaApi(path, req, env);
+      if (path === "/api/bio/save" && req.method === "POST") return await handleSaveBio(req, env);
       if (path === "/api/analytics" && req.method === "GET") return await handleAnalytics(req, env);
       return await serveAsset(path);
     } catch (err) {
