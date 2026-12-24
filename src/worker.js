@@ -31,9 +31,14 @@ const ALLOWED_BLOCK_TYPES = new Set([
   "header", "links", "images", "followers", "divider", "text",
   "poll", "wheel", "qa", "newsletter", "countdown", "reaction",
 ]);
+const ALLOWED_ANIMS = new Set(["pop", "bounce", "shake", "confetti"]);
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: JSON_HEADERS });
 const cleanStr = (v, m = 120) => (typeof v === "string" ? v.trim().slice(0, m) : "");
+const safeMediaUrl = (v) => {
+  const s = cleanStr(v, 300);
+  return /^https?:\/\//i.test(s) ? s : "";
+};
 
 function detectDevice(ua = "") {
   const s = ua.toLowerCase();
@@ -93,15 +98,12 @@ function getCookieValue(req, name) {
 
 function timingSafeEq(provided, expected) {
   if (!provided || !expected || provided.length !== expected.length) return false;
-  const enc = new TextEncoder();
-  const a = enc.encode(provided);
-  const b = enc.encode(expected);
+  const enc = new TextEncoder(), a = enc.encode(provided), b = enc.encode(expected);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
 
-// Comparación constante en tiempo para proteger STREAM_KEY
 async function verifyStreamKey(req, env) {
   const expected = String(env.STREAM_KEY || "");
   if (!expected) return false;
@@ -119,10 +121,10 @@ async function getStreamStateRow(env) {
   await env.DB.prepare("INSERT OR IGNORE INTO stream_state (id) VALUES ('main')").run();
   const row = await env.DB.prepare("SELECT * FROM stream_state WHERE id = 'main'").first();
   let prizes = ["Saludo", "VIP", "Reto", "Cofre", "Gira otra vez"];
-  try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
-  if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
   let layout = {};
+  try { prizes = JSON.parse(row?.wheel_prizes_json || "[]"); } catch {}
   try { layout = JSON.parse(row?.layout_json || "{}"); } catch {}
+  if (!Array.isArray(prizes) || !prizes.length) prizes = ["Saludo", "VIP", "Reto"];
   return {
     goal_title: row?.goal_title || "Meta de seguidores",
     goal_current: Number(row?.goal_current || 0),
@@ -136,46 +138,130 @@ async function getStreamStateRow(env) {
   };
 }
 
+async function getStreamActions(env) {
+  const res = await env.DB.prepare("SELECT * FROM stream_actions ORDER BY created_at ASC").all();
+  return (res.results || []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    screen: a.screen || "Screen 1",
+    duration: Math.max(1, Math.min(60, Number(a.duration || 6))),
+    points_delta: Number(a.points_delta || 0),
+    counter_delta: Number(a.counter_delta || 0),
+    anim: ALLOWED_ANIMS.has(a.anim) ? a.anim : "pop",
+    image_url: a.image_url || "",
+    sound_url: a.sound_url || "",
+    video_url: a.video_url || "",
+    webhook_url: a.webhook_url || "",
+    alert_title: a.alert_title || "",
+    alert_msg: a.alert_msg || "",
+    spin_wheel: Number(a.spin_wheel) ? 1 : 0,
+    enabled: Number(a.enabled) ? 1 : 0,
+  }));
+}
+
+async function getStreamEvents(env) {
+  const res = await env.DB.prepare("SELECT * FROM stream_events ORDER BY created_at ASC").all();
+  return (res.results || []).map((e) => {
+    let actionIds = [];
+    try { actionIds = JSON.parse(e.action_ids_json || "[]"); } catch {}
+    return {
+      id: e.id,
+      active: Number(e.active) ? 1 : 0,
+      target_user: e.target_user || "Any",
+      trigger_type: e.trigger_type,
+      trigger_label: e.trigger_label || e.trigger_type,
+      action_ids: Array.isArray(actionIds) ? actionIds : [],
+    };
+  });
+}
+
+async function executeAction(action, env, ctx = {}) {
+  if (!action || !action.enabled) return null;
+  const user = cleanStr(ctx.user || "Alguien", 40) || "Alguien";
+  const gift = cleanStr(ctx.gift || "", 40);
+  const titleRaw = action.alert_title || `⚡ ${action.name}`;
+  const msgRaw = action.alert_msg || "";
+  const title = titleRaw.replaceAll("{user}", user).replaceAll("{gift}", gift);
+  const message = msgRaw.replaceAll("{user}", user).replaceAll("{gift}", gift);
+
+  const payload = {
+    action_id: action.id,
+    action_name: action.name,
+    screen: action.screen || "Screen 1",
+    duration: Math.max(1, Math.min(60, Number(action.duration || 6))),
+    anim: ALLOWED_ANIMS.has(action.anim) ? action.anim : "pop",
+    image_url: safeMediaUrl(action.image_url),
+    sound_url: safeMediaUrl(action.sound_url),
+    video_url: safeMediaUrl(action.video_url),
+    title,
+    message,
+    spin_wheel: Number(action.spin_wheel) ? 1 : 0,
+  };
+
+  const stmts = [
+    env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('action', ?, ?, 0, ?)").bind(
+      title,
+      message,
+      JSON.stringify(payload)
+    ),
+  ];
+
+  const gd = Math.round(Number(action.points_delta || 0));
+  const cd = Math.round(Number(action.counter_delta || 0));
+  if (gd !== 0 || cd !== 0) {
+    stmts.push(
+      env.DB.prepare("UPDATE stream_state SET goal_current = MAX(0, goal_current + ?), counter_value = counter_value + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(gd, cd)
+    );
+  }
+
+  let wheelWinner = "";
+  if (Number(action.spin_wheel) === 1) {
+    const cur = await getStreamStateRow(env);
+    const prizes = cur.wheel_prizes || ["Saludo", "VIP", "Reto"];
+    wheelWinner = prizes[Math.floor(Math.random() * prizes.length)];
+    stmts.push(
+      env.DB.prepare("UPDATE stream_state SET wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(wheelWinner)
+    );
+  }
+
+  await env.DB.batch(stmts);
+  return { payload, wheel_winner: wheelWinner };
+}
+
 async function handleStreamApi(path, req, env) {
   if (path === "/api/stream/login" && req.method === "POST") {
     const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
     const provided = cleanStr(p.data?.key || "", 128);
-    if (!timingSafeEq(provided, String(env.STREAM_KEY || ""))) {
-      return json({ ok: false, error: "Invalid key" }, 401);
-    }
+    if (!timingSafeEq(provided, String(env.STREAM_KEY || ""))) return json({ ok: false, error: "Invalid key" }, 401);
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,
-      headers: {
-        ...JSON_HEADERS,
-        "set-cookie": `mb_stream_key=${encodeURIComponent(provided)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`,
-      },
+      headers: { ...JSON_HEADERS, "set-cookie": `mb_stream_key=${encodeURIComponent(provided)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800` },
     });
   }
   if (path === "/api/stream/logout" && req.method === "POST") {
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,
-      headers: {
-        ...JSON_HEADERS,
-        "set-cookie": "mb_stream_key=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
-      },
+      headers: { ...JSON_HEADERS, "set-cookie": "mb_stream_key=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0" },
     });
   }
 
-  const ok = await verifyStreamKey(req, env);
-  if (!ok) return json({ ok: false, error: "Unauthorized" }, 401);
+  if (!(await verifyStreamKey(req, env))) return json({ ok: false, error: "Unauthorized" }, 401);
 
   if (path === "/api/stream/state" && req.method === "GET") {
-    return json({ ok: true, state: await getStreamStateRow(env) });
+    const [state, actions, events] = await Promise.all([getStreamStateRow(env), getStreamActions(env), getStreamEvents(env)]);
+    return json({ ok: true, state, actions, events });
   }
 
   if (path === "/api/stream/poll" && req.method === "GET") {
-    const mode = new URL(req.url).searchParams.get("mode") || "alerts";
+    const mode = new URL(req.url).searchParams.get("mode") || "all";
     const state = await getStreamStateRow(env);
     let alert = null;
     if (mode === "alerts" || mode === "all") {
-      const next = await env.DB.prepare("SELECT id, title, message FROM stream_alerts WHERE shown = 0 ORDER BY id ASC LIMIT 1").first();
+      const next = await env.DB.prepare("SELECT id, title, message, payload_json FROM stream_alerts WHERE shown = 0 ORDER BY id ASC LIMIT 1").first();
       if (next) {
-        alert = next;
+        let payload = {};
+        try { payload = JSON.parse(next.payload_json || "{}"); } catch {}
+        alert = { id: next.id, title: next.title, message: next.message, payload };
         await env.DB.prepare("UPDATE stream_alerts SET shown = 1 WHERE id = ?").bind(next.id).run();
       }
     }
@@ -191,18 +277,20 @@ async function handleStreamApi(path, req, env) {
 
   if (path === "/api/stream/goal" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-    const title = cleanStr(p.data?.title || "Meta", 60);
-    const cur = Math.max(0, Math.round(Number(p.data?.current || 0)));
-    const target = Math.max(1, Math.round(Number(p.data?.target || 100)));
-    await env.DB.prepare("UPDATE stream_state SET goal_title = ?, goal_current = ?, goal_target = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(title, cur, target).run();
+    await env.DB.prepare("UPDATE stream_state SET goal_title = ?, goal_current = ?, goal_target = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(
+      cleanStr(p.data?.title || "Meta", 60),
+      Math.max(0, Math.round(Number(p.data?.current || 0))),
+      Math.max(1, Math.round(Number(p.data?.target || 100)))
+    ).run();
     return json({ ok: true, state: await getStreamStateRow(env) });
   }
 
   if (path === "/api/stream/counter" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-    const title = cleanStr(p.data?.title || "Contador", 40);
-    const value = Math.round(Number(p.data?.value || 0));
-    await env.DB.prepare("UPDATE stream_state SET counter_title = ?, counter_value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(title, value).run();
+    await env.DB.prepare("UPDATE stream_state SET counter_title = ?, counter_value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(
+      cleanStr(p.data?.title || "Contador", 40),
+      Math.round(Number(p.data?.value || 0))
+    ).run();
     return json({ ok: true, state: await getStreamStateRow(env) });
   }
 
@@ -210,31 +298,135 @@ async function handleStreamApi(path, req, env) {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
     const title = cleanStr(p.data?.title || "¡Alerta!", 60);
     const message = cleanStr(p.data?.message || "", 140);
-    await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown) VALUES ('manual', ?, ?, 0)").bind(title, message).run();
+    const anim = ALLOWED_ANIMS.has(p.data?.anim) ? p.data.anim : "pop";
+    const duration = Math.max(1, Math.min(60, Number(p.data?.duration || 6)));
+    const payload = { title, message, anim, duration, screen: "Screen 1" };
+    await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('manual', ?, ?, 0, ?)").bind(title, message, JSON.stringify(payload)).run();
     return json({ ok: true });
   }
 
   if (path === "/api/stream/wheel" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
     const cur = await getStreamStateRow(env);
-    const prizes = Array.isArray(p.data?.prizes) && p.data.prizes.length ? p.data.prizes.map((x) => cleanStr(x, 40)).filter(Boolean).slice(0, 12) : cur.wheel_prizes;
+    const prizes = Array.isArray(p.data?.prizes) && p.data.prizes.length
+      ? p.data.prizes.map((x) => cleanStr(x, 40)).filter(Boolean).slice(0, 12)
+      : cur.wheel_prizes;
     if (p.data?.action === "spin" && prizes.length) {
-      const winner = prizes[Math.floor(Math.random() * prizes.length)];
-      await env.DB.prepare("UPDATE stream_state SET wheel_prizes_json = ?, wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(prizes), winner).run();
+      const w = prizes[Math.floor(Math.random() * prizes.length)];
+      await env.DB.prepare("UPDATE stream_state SET wheel_prizes_json = ?, wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(prizes), w).run();
     } else {
       await env.DB.prepare("UPDATE stream_state SET wheel_prizes_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(prizes)).run();
     }
     return json({ ok: true, state: await getStreamStateRow(env) });
   }
 
+  if (path === "/api/stream/actions/save" && req.method === "POST") {
+    const p = await readSafeJson(req, 8192); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const d = p.data || {};
+    const id = cleanStr(d.id, 64) || `act_${Date.now().toString(36)}`;
+    const name = cleanStr(d.name, 60) || "nueva_accion";
+    const screen = cleanStr(d.screen, 24) || "Screen 1";
+    const duration = Math.max(1, Math.min(60, Math.round(Number(d.duration || 6))));
+    const pointsDelta = Math.round(Number(d.points_delta || 0));
+    const counterDelta = Math.round(Number(d.counter_delta || 0));
+    const anim = ALLOWED_ANIMS.has(d.anim) ? d.anim : "pop";
+    const imageUrl = safeMediaUrl(d.image_url);
+    const soundUrl = safeMediaUrl(d.sound_url);
+    const videoUrl = safeMediaUrl(d.video_url);
+    const webhookUrl = safeMediaUrl(d.webhook_url);
+    const alertTitle = cleanStr(d.alert_title, 80);
+    const alertMsg = cleanStr(d.alert_msg, 160);
+    const spinWheel = d.spin_wheel ? 1 : 0;
+    const enabled = d.enabled === false || d.enabled === 0 ? 0 : 1;
+
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO stream_actions (id, name, screen, duration, points_delta, counter_delta, anim, image_url, sound_url, video_url, webhook_url, alert_title, alert_msg, spin_wheel, enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, name, screen, duration, pointsDelta, counterDelta, anim, imageUrl, soundUrl, videoUrl, webhookUrl, alertTitle, alertMsg, spinWheel, enabled).run();
+
+    return json({ ok: true, id, actions: await getStreamActions(env) });
+  }
+
+  if (path === "/api/stream/actions/delete" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const id = cleanStr(p.data?.id, 64);
+    if (!id) return json({ ok: false, error: "id required" }, 400);
+    await env.DB.prepare("DELETE FROM stream_actions WHERE id = ?").bind(id).run();
+    return json({ ok: true, actions: await getStreamActions(env) });
+  }
+
+  if (path === "/api/stream/actions/test" && req.method === "POST") {
+    const p = await readSafeJson(req, 2048); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const id = cleanStr(p.data?.id, 64);
+    if (!id) return json({ ok: false, error: "id required" }, 400);
+    const actions = await getStreamActions(env);
+    const action = actions.find((a) => a.id === id);
+    if (!action) return json({ ok: false, error: "Action not found" }, 404);
+    const forced = { ...action, enabled: 1 };
+    const result = await executeAction(forced, env, { user: p.data?.user || "KoorzhaTest", gift: p.data?.gift || "" });
+    return json({ ok: true, result, state: await getStreamStateRow(env) });
+  }
+
+  if (path === "/api/stream/events/save" && req.method === "POST") {
+    const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const d = p.data || {};
+    const id = cleanStr(d.id, 64) || `evt_${Date.now().toString(36)}`;
+    const active = d.active === false || d.active === 0 ? 0 : 1;
+    const targetUser = cleanStr(d.target_user, 40) || "Any";
+    const triggerType = cleanStr(d.trigger_type, 48) || "gift_rose";
+    const triggerLabel = cleanStr(d.trigger_label, 60) || triggerType;
+    const actionIds = Array.isArray(d.action_ids) ? d.action_ids.map((x) => cleanStr(x, 64)).filter(Boolean).slice(0, 10) : [];
+
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO stream_events (id, active, target_user, trigger_type, trigger_label, action_ids_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(id, active, targetUser, triggerType, triggerLabel, JSON.stringify(actionIds)).run();
+
+    return json({ ok: true, id, events: await getStreamEvents(env) });
+  }
+
+  if (path === "/api/stream/events/delete" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const id = cleanStr(p.data?.id, 64);
+    if (!id) return json({ ok: false, error: "id required" }, 400);
+    await env.DB.prepare("DELETE FROM stream_events WHERE id = ?").bind(id).run();
+    return json({ ok: true, events: await getStreamEvents(env) });
+  }
+
+  if (path === "/api/stream/trigger" && req.method === "POST") {
+    const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    const triggerType = cleanStr(p.data?.trigger_type, 48);
+    const user = cleanStr(p.data?.user || "Alguien", 40) || "Alguien";
+    const gift = cleanStr(p.data?.gift || triggerType, 40);
+    if (!triggerType) return json({ ok: false, error: "trigger_type required" }, 400);
+
+    const [events, actions] = await Promise.all([getStreamEvents(env), getStreamActions(env)]);
+    const matching = events.filter(
+      (e) =>
+        e.active === 1 &&
+        e.trigger_type === triggerType &&
+        (e.target_user.toLowerCase() === "any" || e.target_user.toLowerCase() === user.toLowerCase())
+    );
+
+    const executed = [];
+    for (const evt of matching) {
+      for (const aid of evt.action_ids) {
+        const act = actions.find((a) => a.id === aid);
+        if (act && act.enabled) {
+          await executeAction(act, env, { user, gift });
+          executed.push(act.name);
+        }
+      }
+    }
+    return json({ ok: true, matched_events: matching.length, executed_actions: executed, state: await getStreamStateRow(env) });
+  }
+
   if (path === "/api/stream/event" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-    const title = cleanStr(p.data?.title || "", 60);
-    const message = cleanStr(p.data?.message || "", 140);
-    const gd = Math.round(Number(p.data?.goal_delta || 0));
-    const cd = Math.round(Number(p.data?.counter_delta || 0));
+    const title = cleanStr(p.data?.title || "", 60), msg = cleanStr(p.data?.message || "", 140);
+    const gd = Math.round(Number(p.data?.goal_delta || 0)), cd = Math.round(Number(p.data?.counter_delta || 0));
     const stmts = [];
-    if (title) stmts.push(env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown) VALUES ('webhook', ?, ?, 0)").bind(title, message));
+    if (title) stmts.push(env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('webhook', ?, ?, 0, ?)").bind(title, msg, JSON.stringify({ title, message: msg, anim: "pop", duration: 6 })));
     if (gd !== 0 || cd !== 0) stmts.push(env.DB.prepare("UPDATE stream_state SET goal_current = MAX(0, goal_current + ?), counter_value = counter_value + ? WHERE id = 'main'").bind(gd, cd));
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, state: await getStreamStateRow(env) });
@@ -254,25 +446,12 @@ async function handleGetBio(env) {
 }
 
 async function handleSaveBio(req, env) {
-  const parsed = await readSafeJson(req, 131072);
-  if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.status);
-  const pages = Array.isArray(parsed.data?.pages) ? parsed.data.pages.slice(0, 20) : [];
-  const blocks = Array.isArray(parsed.data?.blocks) ? parsed.data.blocks.slice(0, 120) : [];
+  const parsed = await readSafeJson(req, 131072); if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.status);
+  const pages = Array.isArray(parsed.data?.pages) ? parsed.data.pages.slice(0, 20) : [], blocks = Array.isArray(parsed.data?.blocks) ? parsed.data.blocks.slice(0, 120) : [];
   if (!pages.length) return json({ ok: false, error: "At least one page is required" }, 400);
-  const stmts = [env.DB.prepare("DELETE FROM bio_blocks"), env.DB.prepare("DELETE FROM bio_pages")];
-  const valid = new Set();
-  pages.forEach((p, idx) => {
-    const id = cleanStr(p.id, 64); if (!id) return;
-    const title = cleanStr(p.title, 60) || "Página";
-    const slug = cleanStr(p.slug || id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, "") || `page-${idx}`;
-    valid.add(id);
-    stmts.push(env.DB.prepare("INSERT INTO bio_pages (id, slug, title, sort_order, is_visible) VALUES (?, ?, ?, ?, ?)").bind(id, slug, title, idx, p.is_visible ? 1 : 0));
-  });
-  blocks.forEach((b, idx) => {
-    const id = cleanStr(b.id, 64), pageId = cleanStr(b.page_id, 64), type = cleanStr(b.type, 24);
-    if (!id || !valid.has(pageId) || !ALLOWED_BLOCK_TYPES.has(type)) return;
-    stmts.push(env.DB.prepare("INSERT INTO bio_blocks (id, page_id, type, label, is_visible, sort_order, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, pageId, type, cleanStr(b.label, 60) || type, b.is_visible ? 1 : 0, Number.isFinite(Number(b.sort_order)) ? Number(b.sort_order) : idx, JSON.stringify(b.data && typeof b.data === "object" ? b.data : {}).slice(0, 8192)));
-  });
+  const stmts = [env.DB.prepare("DELETE FROM bio_blocks"), env.DB.prepare("DELETE FROM bio_pages")], valid = new Set();
+  pages.forEach((p, idx) => { const id = cleanStr(p.id, 64); if (!id) return; valid.add(id); stmts.push(env.DB.prepare("INSERT INTO bio_pages (id, slug, title, sort_order, is_visible) VALUES (?, ?, ?, ?, ?)").bind(id, cleanStr(p.slug || id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, "") || `page-${idx}`, cleanStr(p.title, 60) || "Página", idx, p.is_visible ? 1 : 0)); });
+  blocks.forEach((b, idx) => { const id = cleanStr(b.id, 64), pageId = cleanStr(b.page_id, 64), type = cleanStr(b.type, 24); if (!id || !valid.has(pageId) || !ALLOWED_BLOCK_TYPES.has(type)) return; stmts.push(env.DB.prepare("INSERT INTO bio_blocks (id, page_id, type, label, is_visible, sort_order, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, pageId, type, cleanStr(b.label, 60) || type, b.is_visible ? 1 : 0, Number.isFinite(Number(b.sort_order)) ? Number(b.sort_order) : idx, JSON.stringify(b.data && typeof b.data === "object" ? b.data : {}).slice(0, 8192))); });
   await env.DB.batch(stmts);
   return json({ ok: true, saved_pages: valid.size, saved_blocks: blocks.length });
 }
@@ -287,66 +466,47 @@ async function handleTrack(req, env) {
 }
 
 async function handleWidgetState(req, env) {
-  const wid = cleanStr(new URL(req.url).searchParams.get("widget_id") || "", 64);
-  if (!wid) return json({ ok: false, error: "widget_id required" }, 400);
+  const wid = cleanStr(new URL(req.url).searchParams.get("widget_id") || "", 64); if (!wid) return json({ ok: false, error: "widget_id required" }, 400);
   const [vr, lr, sr] = await env.DB.batch([
     env.DB.prepare("SELECT option_id, COUNT(*) AS votes FROM widget_votes WHERE widget_id = ? GROUP BY option_id").bind(wid),
     env.DB.prepare("SELECT COUNT(*) AS likes FROM events WHERE event_type = 'reaction' AND link_id = ?").bind(wid),
     env.DB.prepare("SELECT COUNT(*) AS spins FROM wheel_spins WHERE widget_id = ?").bind(wid),
   ]);
-  const counts = {}; let total = 0;
-  for (const r of vr.results || []) { const c = Number(r.votes || 0); counts[r.option_id] = c; total += c; }
+  const counts = {}; let total = 0; for (const r of vr.results || []) { const c = Number(r.votes || 0); counts[r.option_id] = c; total += c; }
   return json({ ok: true, widget_id: wid, poll: { counts, total }, likes: Number(lr.results?.[0]?.likes || 0), spins: Number(sr.results?.[0]?.spins || 0) });
 }
 
 async function handleWidgetVote(req, env) {
   const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-  const wid = cleanStr(p.data?.widget_id || "poll", 64), opt = cleanStr(p.data?.option_id, 80);
-  if (!wid || !opt) return json({ ok: false, error: "Invalid vote" }, 400);
+  const wid = cleanStr(p.data?.widget_id || "poll", 64), opt = cleanStr(p.data?.option_id, 80); if (!wid || !opt) return json({ ok: false, error: "Invalid vote" }, 400);
   const { device, country } = metaFrom(req);
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO widget_votes (widget_id, option_id, country, device) VALUES (?, ?, ?, ?)").bind(wid, opt, country, device),
-    env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, ?, 'widget', 'Directo', ?, ?, 'poll_vote')").bind(wid, `Encuesta: ${opt}`, device, country),
-  ]);
+  await env.DB.batch([env.DB.prepare("INSERT INTO widget_votes (widget_id, option_id, country, device) VALUES (?, ?, ?, ?)").bind(wid, opt, country, device), env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, ?, 'widget', 'Directo', ?, ?, 'poll_vote')").bind(wid, `Encuesta: ${opt}`, device, country)]);
   const vr = await env.DB.prepare("SELECT option_id, COUNT(*) AS votes FROM widget_votes WHERE widget_id = ? GROUP BY option_id").bind(wid).all();
-  const counts = {}; let total = 0;
-  for (const r of vr.results || []) { const c = Number(r.votes || 0); counts[r.option_id] = c; total += c; }
+  const counts = {}; let total = 0; for (const r of vr.results || []) { const c = Number(r.votes || 0); counts[r.option_id] = c; total += c; }
   return json({ ok: true, poll: { counts, total } });
 }
 
 async function handleWidgetSpin(req, env) {
   const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-  const wid = cleanStr(p.data?.widget_id || "wheel", 64), prize = cleanStr(p.data?.prize, 80);
-  if (!wid || !prize) return json({ ok: false, error: "Invalid spin" }, 400);
+  const wid = cleanStr(p.data?.widget_id || "wheel", 64), prize = cleanStr(p.data?.prize, 80); if (!wid || !prize) return json({ ok: false, error: "Invalid spin" }, 400);
   const { device, country } = metaFrom(req);
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO wheel_spins (widget_id, prize, country, device) VALUES (?, ?, ?, ?)").bind(wid, prize, country, device),
-    env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, ?, 'widget', 'Directo', ?, ?, 'wheel_spin')").bind(wid, `Ruleta: ${prize}`, device, country),
-  ]);
+  await env.DB.batch([env.DB.prepare("INSERT INTO wheel_spins (widget_id, prize, country, device) VALUES (?, ?, ?, ?)").bind(wid, prize, country, device), env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, ?, 'widget', 'Directo', ?, ?, 'wheel_spin')").bind(wid, `Ruleta: ${prize}`, device, country)]);
   return json({ ok: true, prize });
 }
 
 async function handleWidgetQa(req, env) {
   const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-  const wid = cleanStr(p.data?.widget_id || "qa", 64), message = cleanStr(p.data?.message, 240);
-  if (!message || message.length < 2) return json({ ok: false, error: "Mensaje muy corto" }, 400);
+  const wid = cleanStr(p.data?.widget_id || "qa", 64), msg = cleanStr(p.data?.message, 240); if (!msg || msg.length < 2) return json({ ok: false, error: "Mensaje muy corto" }, 400);
   const { device, country } = metaFrom(req);
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO qa_messages (widget_id, message, country, device) VALUES (?, ?, ?, ?)").bind(wid, message, country, device),
-    env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Pregunta anónima', 'widget', 'Directo', ?, ?, 'qa_message')").bind(wid, device, country),
-  ]);
+  await env.DB.batch([env.DB.prepare("INSERT INTO qa_messages (widget_id, message, country, device) VALUES (?, ?, ?, ?)").bind(wid, msg, country, device), env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Pregunta anónima', 'widget', 'Directo', ?, ?, 'qa_message')").bind(wid, device, country)]);
   return json({ ok: true });
 }
 
 async function handleWidgetSubscribe(req, env) {
   const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
-  const wid = cleanStr(p.data?.widget_id || "newsletter", 64), contact = cleanStr(p.data?.contact, 120);
-  if (!contact || contact.length < 4) return json({ ok: false, error: "Contacto inválido" }, 400);
+  const wid = cleanStr(p.data?.widget_id || "newsletter", 64), contact = cleanStr(p.data?.contact, 120); if (!contact || contact.length < 4) return json({ ok: false, error: "Contacto inválido" }, 400);
   const { device, country } = metaFrom(req);
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO subscribers (widget_id, contact, country, device) VALUES (?, ?, ?, ?)").bind(wid, contact, country, device),
-    env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Suscripción', 'widget', 'Directo', ?, ?, 'subscribe')").bind(wid, device, country),
-  ]);
+  await env.DB.batch([env.DB.prepare("INSERT INTO subscribers (widget_id, contact, country, device) VALUES (?, ?, ?, ?)").bind(wid, contact, country, device), env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Suscripción', 'widget', 'Directo', ?, ?, 'subscribe')").bind(wid, device, country)]);
   return json({ ok: true });
 }
 
@@ -376,9 +536,9 @@ async function handleAnalytics(req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const upstream = await fetch(`${RAW_BASE}/${entry.file}?v=7`, { cf: { cacheTtl: 15, cacheEverything: true } });
-  if (!upstream.ok) return new Response("Asset unavailable", { status: 502 });
-  return new Response(upstream.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=8`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  if (!up.ok) return new Response("Asset unavailable", { status: 502 });
+  return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
 
 export default {
