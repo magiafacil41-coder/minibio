@@ -15,6 +15,8 @@
         <p class="st-sub">Acciones, Eventos, Ruleta y Dashboard visual con <strong>1 solo link</strong> para TikTok LIVE Studio u OBS.</p>
       </div>
       <div class="st-header-actions">
+        <span id="badge-overlay" class="st-conn off">⚪ Overlay inactivo</span>
+        <span id="badge-live" class="st-conn err">🔴 Sin señal del Live</span>
         <span id="st-save-pill" class="st-status">Sincronizado</span>
         <button id="st-logout-btn" type="button" class="st-btn st-btn-ghost">Salir</button>
       </div>
@@ -61,8 +63,11 @@
         </div>
 
         <div class="st-inspector">
-          <h3>Capas y escala en vivo</h3>
-          <div id="st-layers" class="st-layers"></div>
+          <div class="st-card-head">
+            <h3>Capas y escala en vivo</h3>
+            <button id="layers-add-btn" type="button" class="st-ic-btn st-ic-play" title="Agregar Acción al lienzo">+</button>
+          </div>
+          <div id="st-layers" class="st-layers st-layers-scroll"></div>
         </div>
       </div>
     </section>
@@ -168,6 +173,17 @@
           <div class="st-field"><label>Mensaje</label><input id="al-msg" type="text" maxlength="140" placeholder="Gracias por el apoyo 🔥" /></div>
           <div class="st-row">
             <div class="st-field">
+              <label>Estilo visual</label>
+              <select id="al-style" class="st-select" style="width:100%">
+                <option value="neon">Neon</option>
+                <option value="glass">Glass</option>
+                <option value="cyber">Cyberpunk</option>
+                <option value="minimal">Minimal</option>
+                <option value="gaming">Gaming</option>
+                <option value="gold">Gold VIP</option>
+              </select>
+            </div>
+            <div class="st-field">
               <label>Animación</label>
               <select id="al-anim" class="st-select" style="width:100%">
                 <option value="pop">Pop</option>
@@ -199,6 +215,45 @@
           <button type="button" id="wh-spin-btn" class="st-btn st-btn-primary">🎡 Girar en pantalla</button>
         </div>
       </div>
+    </section>
+
+    <!-- Encuestas del Chat TikTok LIVE -->
+    <section class="st-card">
+      <div class="st-card-head st-wrap">
+        <div>
+          <h2>📊 Encuestas del Chat TikTok LIVE</h2>
+          <p class="st-hint">Los viewers votan escribiendo <code>!1</code>, <code>!2</code>, <code>1</code>, <code>2</code> o el nombre de la opción vía webhook <code>POST /api/stream/chat</code>.</p>
+        </div>
+        <span id="lp-status-pill" class="st-pill">Oculta</span>
+      </div>
+      <div class="st-row">
+        <div class="st-field" style="flex:2"><label>Pregunta</label><input id="lp-question" maxlength="80" placeholder="¿Qué jugamos hoy?" /></div>
+        <div class="st-field">
+          <label>Estilo visual</label>
+          <select id="lp-style" class="st-select" style="width:100%">
+            <option value="bars">Barras</option>
+            <option value="versus">Versus 1v1</option>
+            <option value="pills">Píldoras</option>
+            <option value="minimal">Minimal</option>
+          </select>
+        </div>
+      </div>
+      <div class="st-field">
+        <label>Opciones (una por línea, se asignan !1, !2, ...)</label>
+        <textarea id="lp-options" rows="3" placeholder="Minecraft&#10;Roblox"></textarea>
+      </div>
+      <div class="st-btn-row">
+        <button id="lp-toggle-btn" type="button" class="st-btn st-btn-primary">Activar en pantalla</button>
+        <button id="lp-save-btn" type="button" class="st-btn st-btn-ghost">Guardar encuesta</button>
+        <button id="lp-reset-btn" type="button" class="st-btn st-btn-danger">Reiniciar votos</button>
+      </div>
+      <div id="lp-votes-preview" class="st-btn-row"></div>
+      <div class="st-copy-row">
+        <strong style="min-width:auto">CHAT</strong>
+        <code id="chat-webhook-url"></code>
+        <button id="copy-chat-webhook-btn" type="button" class="st-btn st-btn-ghost">Copiar</button>
+      </div>
+      <pre class="st-code">{"user":"Juan","text":"!1"}</pre>
     </section>
 
     <!-- Webhook -->
@@ -237,6 +292,17 @@
         <div class="st-field"><label>Contador +/-</label><input id="af-ctr" type="number" value="0" /></div>
       </div>
       <div class="st-row">
+        <div class="st-field">
+          <label>Estilo visual</label>
+          <select id="af-style" class="st-select" style="width:100%">
+            <option value="neon">Neon</option>
+            <option value="glass">Glass</option>
+            <option value="cyber">Cyberpunk</option>
+            <option value="minimal">Minimal</option>
+            <option value="gaming">Gaming</option>
+            <option value="gold">Gold VIP</option>
+          </select>
+        </div>
         <div class="st-field">
           <label>Animación</label>
           <select id="af-anim" class="st-select" style="width:100%">
