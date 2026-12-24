@@ -25,3 +25,25 @@ CREATE TABLE IF NOT EXISTS widget_votes (
 );
 
 CREATE INDEX IF NOT EXISTS idx_votes_widget ON widget_votes (widget_id, option_id);
+
+CREATE TABLE IF NOT EXISTS bio_pages (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_visible INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS bio_blocks (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  label TEXT NOT NULL,
+  is_visible INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  data_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_bio_blocks_page ON bio_blocks (page_id, sort_order);
