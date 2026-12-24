@@ -1149,7 +1149,7 @@
     localStorage.removeItem(STORAGE_KEY);
     key = "";
     try {
-      await fetch("/api/stream/logout", { method: "POST" });
+      await fetch("/api/auth/logout", { method: "POST" });
     } catch {}
     location.reload();
   });
@@ -1258,6 +1258,10 @@
   api("/api/stream/state")
     .then((d) => {
       if (!d.ok) return;
+      if (d.stream_key) {
+        key = d.stream_key;
+        localStorage.setItem(STORAGE_KEY, key);
+      }
       actions = d.actions || [];
       events = d.events || [];
       if (actions.length && !selectedLayerId) selectedLayerId = actions[0].id;
