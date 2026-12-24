@@ -15,26 +15,49 @@
       color: #fff;
     }
     .ov-stage { position: relative; width: 100%; height: 100%; }
-    .ov-slot { position: absolute; transform: translate(-50%, -50%); transform-origin: center center; pointer-events: none; }
+    .ov-slot { position: absolute; transform-origin: center center; pointer-events: none; }
 
-    /* Alert */
+    /* Alert animations */
+    @keyframes animPop {
+      0% { opacity: 0; transform: scale(0.75) translateY(20px); }
+      60% { opacity: 1; transform: scale(1.06) translateY(-4px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes animBounce {
+      0% { opacity: 0; transform: translateY(-60px) scale(0.9); }
+      55% { opacity: 1; transform: translateY(10px) scale(1.04); }
+      78% { transform: translateY(-6px) scale(0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes animShake {
+      0% { opacity: 0; transform: scale(0.8); }
+      20% { opacity: 1; transform: translateX(-10px) rotate(-2deg); }
+      40% { transform: translateX(10px) rotate(2deg); }
+      60% { transform: translateX(-6px) rotate(-1deg); }
+      80% { transform: translateX(6px) rotate(1deg); }
+      100% { opacity: 1; transform: translateX(0) rotate(0); }
+    }
+
     .ov-alert {
-      min-width: 300px;
+      min-width: 290px;
       max-width: 560px;
-      padding: 1.15rem 1.7rem;
+      padding: 1.1rem 1.6rem;
       border-radius: 20px;
       background: linear-gradient(135deg, rgba(139,92,246,0.96), rgba(6,182,212,0.94));
       box-shadow: 0 18px 42px rgba(0,0,0,0.48);
       border: 2px solid rgba(255,255,255,0.45);
       text-align: center;
-      animation: alertIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      position: relative;
+      overflow: hidden;
     }
-    .ov-alert h1 { font-size: 1.5rem; font-weight: 900; text-shadow: 0 2px 10px rgba(0,0,0,0.3); }
-    .ov-alert p { font-size: 1rem; margin-top: 0.3rem; opacity: 0.95; }
-    @keyframes alertIn {
-      from { opacity: 0; transform: translateY(24px) scale(0.86); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
+    .ov-alert.anim-pop { animation: animPop 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .ov-alert.anim-bounce { animation: animBounce 0.65s ease forwards; }
+    .ov-alert.anim-shake { animation: animShake 0.6s ease forwards; }
+    .ov-alert.anim-confetti { animation: animPop 0.5s ease forwards; border-color: #fde047; }
+    .ov-alert h1 { font-size: 1.5rem; font-weight: 900; text-shadow: 0 2px 10px rgba(0,0,0,0.35); }
+    .ov-alert p { font-size: 1rem; margin-top: 0.3rem; opacity: 0.96; }
+    .ov-media { max-width: 100%; max-height: 260px; border-radius: 14px; margin-bottom: 0.65rem; display: block; margin-left: auto; margin-right: auto; }
+    .ov-alert-media-only { background: transparent; border: none; box-shadow: none; padding: 0; }
 
     /* Goal */
     .ov-goal {
@@ -63,10 +86,24 @@
     .ov-counter strong { font-size: 2.7rem; font-weight: 900; line-height: 1.1; }
 
     /* Wheel */
-    .ov-wheel-box { position: relative; width: 290px; height: 290px; text-align: center; transition: opacity 0.4s ease; }
+    .ov-wheel-box { position: relative; width: 290px; height: 290px; text-align: center; }
     .ov-pointer { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); z-index: 4; font-size: 1.65rem; color: #fde047; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.8)); }
-    .ov-rotor { width: 100%; height: 100%; transition: transform 4.2s cubic-bezier(0.14, 0.82, 0.22, 1); }
-    .ov-prize-banner { margin-top: 0.55rem; font-size: 1.1rem; font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,0.85); }
+    .ov-rotor { width: 100%; height: 100%; transform: rotate(0deg); transition: transform 4.2s cubic-bezier(0.14, 0.82, 0.22, 1); will-change: transform; }
+    .ov-prize-banner { margin-top: 0.55rem; font-size: 1.15rem; font-weight: 900; text-shadow: 0 2px 10px rgba(0,0,0,0.9); min-height: 1.4em; }
+
+    /* Confetti dots */
+    .ov-confetti-dot {
+      position: fixed;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      pointer-events: none;
+      animation: fallConfetti 1.8s ease-out forwards;
+    }
+    @keyframes fallConfetti {
+      0% { opacity: 1; transform: translateY(0) rotate(0deg); }
+      100% { opacity: 0; transform: translateY(240px) rotate(540deg); }
+    }
   </style>
 </head>
 <body>
@@ -88,7 +125,6 @@
         counter: document.getElementById("slot-counter"),
         wheel: document.getElementById("slot-wheel"),
       };
-
       const DEFAULT_EL = {
         alerts: { x: 50, y: 20, scale: 1, visible: true },
         goal: { x: 50, y: 84, scale: 1, visible: true },
@@ -97,8 +133,9 @@
       };
 
       let lastSpinId = -1;
-      let angle = 0;
+      let wheelAngle = 0;
       let alertBusy = false;
+      let wheelHideTimer = null;
 
       if (!key) return;
       const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -115,6 +152,19 @@
           osc.connect(gain); gain.connect(ctx.destination);
           osc.start(); osc.stop(ctx.currentTime + 0.45);
         } catch {}
+      }
+
+      function burstConfetti() {
+        const colors = ["#9333ea","#06b6d4","#ec4899","#fde047","#10b981"];
+        for (let i = 0; i < 28; i++) {
+          const el = document.createElement("div");
+          el.className = "ov-confetti-dot";
+          el.style.left = `${15 + Math.random() * 70}%`;
+          el.style.top = `${15 + Math.random() * 25}%`;
+          el.style.background = colors[i % colors.length];
+          document.body.appendChild(el);
+          setTimeout(() => el.remove(), 1900);
+        }
       }
 
       function renderWheelSvg(prizes) {
@@ -139,16 +189,79 @@
           const cfg = els[name] || DEFAULT_EL[name];
           if (!showMode || cfg.visible === false) { slot.style.display = "none"; continue; }
           slot.style.display = "block";
+          const scl = Math.max(0.4, Math.min(2.2, Number(cfg.scale ?? 1)));
           if (isAll) {
             slot.style.left = `${Number(cfg.x ?? DEFAULT_EL[name].x)}%`;
             slot.style.top = `${Number(cfg.y ?? DEFAULT_EL[name].y)}%`;
-            slot.style.transform = `translate(-50%, -50%) scale(${Number(cfg.scale ?? 1)})`;
+            slot.style.transform = `translate(-50%, -50%) scale(${scl})`;
           } else {
             slot.style.left = "50%";
             slot.style.top = "50%";
-            slot.style.transform = "translate(-50%, -50%)";
+            slot.style.transform = `translate(-50%, -50%) scale(${scl})`;
           }
         }
+      }
+
+      function playAlert(alert) {
+        alertBusy = true;
+        const pl = alert.payload || {};
+        const durSec = Math.max(1, Math.min(60, Number(pl.duration || 6)));
+        const anim = ["pop","bounce","shake","confetti"].includes(pl.anim) ? pl.anim : "pop";
+        const videoUrl = pl.video_url || "";
+        const imageUrl = pl.image_url || "";
+        const soundUrl = pl.sound_url || "";
+
+        if (soundUrl) {
+          new Audio(soundUrl).play().catch(() => chime());
+        } else {
+          chime();
+        }
+        if (anim === "confetti") burstConfetti();
+
+        let mediaHtml = "";
+        if (videoUrl) {
+          mediaHtml = `<video class="ov-media" src="${esc(videoUrl)}" autoplay playsinline></video>`;
+        } else if (imageUrl) {
+          mediaHtml = `<img class="ov-media" src="${esc(imageUrl)}" alt="" />`;
+        }
+
+        const hasText = Boolean(alert.title || alert.message);
+        const cardCls = `ov-alert anim-${anim}${!hasText && mediaHtml ? " ov-alert-media-only" : ""}`;
+        slots.alerts.innerHTML = `<div class="${cardCls}">${mediaHtml}${alert.title ? `<h1>${esc(alert.title)}</h1>` : ""}${alert.message ? `<p>${esc(alert.message)}</p>` : ""}</div>`;
+        setTimeout(() => { slots.alerts.innerHTML = ""; alertBusy = false; }, durSec * 1000);
+      }
+
+      function triggerWheelSpin(prizes, winner) {
+        clearTimeout(wheelHideTimer);
+        slots.wheel.innerHTML = `<div class="ov-wheel-box"><div class="ov-pointer">▼</div><div class="ov-rotor" style="transform:rotate(0deg);transition:none">${renderWheelSvg(prizes)}</div><div class="ov-prize-banner">Girando…</div></div>`;
+        const rotor = slots.wheel.querySelector(".ov-rotor");
+        const banner = slots.wheel.querySelector(".ov-prize-banner");
+        const idx = Math.max(0, prizes.indexOf(winner));
+        const step = 360 / Math.max(prizes.length, 1);
+        const targetMod = (360 - (idx + 0.5) * step + 360) % 360;
+        const base = wheelAngle % 360;
+        const delta = 1800 + ((targetMod - base + 360) % 360);
+        const startAngle = base;
+        wheelAngle += delta;
+
+        // Force reflow from startAngle before enabling transition so it ALWAYS spins visibly
+        rotor.style.transform = `rotate(${startAngle}deg)`;
+        void rotor.offsetWidth;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            rotor.style.transition = "transform 4.2s cubic-bezier(0.14, 0.82, 0.22, 1)";
+            rotor.style.transform = `rotate(${wheelAngle}deg)`;
+          });
+        });
+
+        setTimeout(() => {
+          chime();
+          burstConfetti();
+          if (banner) banner.textContent = `🎉 ${winner}`;
+          if (isAll) {
+            wheelHideTimer = setTimeout(() => { slots.wheel.innerHTML = ""; }, 4500);
+          }
+        }, 4250);
       }
 
       async function poll() {
@@ -171,10 +284,7 @@
           }
 
           if ((isAll || mode === "alerts") && !alertBusy && d.alert) {
-            alertBusy = true;
-            chime();
-            slots.alerts.innerHTML = `<div class="ov-alert"><h1>${esc(d.alert.title)}</h1>${d.alert.message ? `<p>${esc(d.alert.message)}</p>` : ""}</div>`;
-            setTimeout(() => { slots.alerts.innerHTML = ""; alertBusy = false; }, 5200);
+            playAlert(d.alert);
           }
 
           if (isAll || mode === "wheel") {
@@ -188,26 +298,14 @@
             }
             if (Number(s.wheel_spin_id || 0) !== lastSpinId) {
               lastSpinId = Number(s.wheel_spin_id || 0);
-              slots.wheel.innerHTML = `<div class="ov-wheel-box"><div class="ov-pointer">▼</div><div class="ov-rotor">${renderWheelSvg(prizes)}</div><div class="ov-prize-banner">Girando…</div></div>`;
-              const rotor = slots.wheel.querySelector(".ov-rotor");
-              const banner = slots.wheel.querySelector(".ov-prize-banner");
-              const idx = Math.max(0, prizes.indexOf(s.wheel_last_prize));
-              const step = 360 / Math.max(prizes.length, 1);
-              const target = 360 - (idx + 0.5) * step;
-              angle += 1440 + ((target - (angle % 360) + 360) % 360);
-              requestAnimationFrame(() => { rotor.style.transform = `rotate(${angle}deg)`; });
-              setTimeout(() => {
-                chime();
-                banner.textContent = `🎉 ${s.wheel_last_prize}`;
-                if (isAll) setTimeout(() => { slots.wheel.innerHTML = ""; }, 4500);
-              }, 4200);
+              triggerWheelSpin(prizes, s.wheel_last_prize || prizes[0]);
             }
           }
         } catch {}
       }
 
       poll();
-      setInterval(poll, 2500);
+      setInterval(poll, 2200);
     })();
   </script>
 </body>
