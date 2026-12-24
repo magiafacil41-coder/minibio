@@ -1,0 +1,409 @@
+/* Shared public & preview theme (night gradient + crisp cards) */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+.bio-public-body {
+  min-height: 100vh;
+  background: #0d0718;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  display: flex;
+  justify-content: center;
+}
+
+.bio-public-shell {
+  width: 100%;
+  max-width: 440px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.bio-sky {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  color: #f8fafc;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(168, 85, 247, 0.28), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(249, 115, 22, 0.2), transparent 50%),
+    linear-gradient(180deg, #1b0b2e 0%, #24112f 42%, #3a2330 78%, #1d1522 100%);
+  overflow: hidden;
+}
+
+.bio-stars {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 14% 12%, rgba(255,255,255,0.65), transparent),
+    radial-gradient(1px 1px at 38% 8%, rgba(255,255,255,0.5), transparent),
+    radial-gradient(1.5px 1.5px at 72% 18%, rgba(255,255,255,0.6), transparent),
+    radial-gradient(1px 1px at 88% 28%, rgba(255,255,255,0.45), transparent),
+    radial-gradient(1.5px 1.5px at 26% 36%, rgba(255,255,255,0.4), transparent),
+    radial-gradient(1px 1px at 64% 42%, rgba(255,255,255,0.35), transparent);
+  pointer-events: none;
+}
+
+.bio-share-fab {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+}
+
+.bio-content {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  padding: 2.6rem 1.05rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* Header block */
+.bio-header-block {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.2rem 0.2rem 0.4rem;
+}
+
+.bio-avatar {
+  width: 74px;
+  height: 74px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, #4c1d95, #0f172a);
+  display: grid;
+  place-items: center;
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #fff;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.bio-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bio-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.bio-subtitle {
+  margin-top: 0.15rem;
+  font-size: 0.86rem;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* Links - Featured */
+.bio-links-featured {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.bio-btn-featured {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.78rem 1rem;
+  border-radius: 16px;
+  background: #9333ea;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.bio-btn-featured:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.bio-btn-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+}
+
+.bio-btn-spacer { width: 30px; }
+
+/* Links - Outline Grid 2 */
+.bio-links-outline2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.7rem;
+}
+
+.bio-btn-outline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 54px;
+  padding: 0.55rem 0.7rem;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: rgba(0, 0, 0, 0.16);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.85rem;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.bio-btn-outline:hover {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+.bio-outline-icon { font-size: 1.25rem; }
+
+/* Links - Grid 3 */
+.bio-links-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.55rem;
+}
+
+.bio-btn-chip3 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.7rem 0.4rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+/* Links - List */
+.bio-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bio-btn-list {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.bio-btn-list strong { flex: 1; }
+.bio-list-arrow { opacity: 0.7; }
+
+/* Images */
+.bio-image-block img {
+  width: 100%;
+  border-radius: 14px;
+  display: block;
+}
+
+.bio-image-block figcaption {
+  font-size: 0.76rem;
+  color: rgba(255,255,255,0.75);
+  margin-top: 0.3rem;
+  text-align: center;
+}
+
+.bio-image-placeholder {
+  padding: 1.25rem;
+  border-radius: 14px;
+  border: 1px dashed rgba(255,255,255,0.35);
+  text-align: center;
+  font-size: 0.82rem;
+  color: rgba(255,255,255,0.8);
+}
+
+/* Followers */
+.bio-followers-block {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.16);
+}
+
+.bio-followers-block strong { font-size: 1.2rem; }
+.bio-followers-block span { font-size: 0.82rem; opacity: 0.82; }
+
+/* Divider */
+.bio-divider-line {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+/* Text block (MINECRAFT card) */
+.bio-text-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bio-text-heading {
+  text-align: center;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.bio-text-card {
+  padding: 1rem;
+  border-radius: 16px;
+  background: rgba(15, 16, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.bio-text-plain {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  padding: 0 0.25rem;
+}
+
+.bio-text-hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  margin: 0.35rem 0;
+}
+
+.bio-text-gap { height: 0.35rem; }
+
+.bio-inline-link {
+  color: #a5b4fc;
+  text-decoration: underline;
+}
+
+.bio-copy-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  padding: 0.32rem 0.5rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.bio-copy-line:hover { background: rgba(255, 255, 255, 0.14); }
+.copy-hint {
+  font-size: 0.68rem;
+  color: #67e8f9;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Badge footer */
+.bio-badge-footer {
+  position: relative;
+  z-index: 2;
+  margin: 0.5rem 1rem 0.8rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111827;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.bio-badge-link {
+  color: #4f46e5;
+  text-decoration: none;
+}
+
+/* Bottom page tabs */
+.bio-bottom-tabs {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  padding: 0.7rem 1rem;
+  background: rgba(10, 10, 16, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  overflow-x: auto;
+}
+
+.bio-tab {
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  padding-bottom: 0.25rem;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.bio-tab.active {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+
+.bio-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #111827;
+  color: #fff;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 50;
+}
