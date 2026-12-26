@@ -1342,7 +1342,7 @@
     }
   });
 
-  // Voice + AI Command Controller (Android Chrome SpeechRecognition + Text Fallback)
+  // Voice + AI Command Controller (Universal MediaRecorder + Cloudflare Workers AI Whisper — works on Brave, Edge, Chrome, Firefox, PC, Android & iOS)
   (function initVoiceAiBar() {
     const micBtn = document.getElementById("vc-mic-btn");
     const micIcon = document.getElementById("vc-mic-icon");
@@ -1353,12 +1353,14 @@
     const vcStatus = document.getElementById("vc-status");
     if (!micBtn || !vcForm) return;
 
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let recognition = null;
+    let mediaRecorder = null;
+    let activeStream = null;
+    let vadRaf = 0;
+    let maxRecordTimer = null;
+    let audioChunks = [];
+    let recordStartedAt = 0;
     let listening = false;
     let busy = false;
-    let latestTranscript = "";
-    let submittedFromSession = false;
 
     function setVoiceStatus(msg, kind) {
       vcStatus.textContent = msg;
@@ -1369,10 +1371,49 @@
       listening = on;
       micBtn.classList.toggle("is-listening", on);
       micIcon.textContent = on ? "🔴" : "🎤";
-      micLabel.textContent = on ? "Escuchando…" : "Dictar a IA";
+      micLabel.textContent = on ? "Enviar voz" : "Dictar a IA";
     }
 
-    async function submitAiCommand(rawText) {
+    function cleanupMicStream() {
+      cancelAnimationFrame(vadRaf);
+      vadRaf = 0;
+      clearTimeout(maxRecordTimer);
+      maxRecordTimer = null;
+      if (activeStream) {
+        activeStream.getTracks().forEach((t) => {
+          try { t.stop(); } catch {}
+        });
+        activeStream = null;
+      }
+    }
+
+    function handleCommandResult(d, spokenText) {
+      if (!d || !d.ok) {
+        const heardPrefix = d?.transcript ? `Escuché «${d.transcript}» · ` : "";
+        setVoiceStatus(`⚠️ ${heardPrefix}${d?.error || "No se pudo ejecutar la orden"}`, "err");
+        toast(d?.error || "Orden no reconocida");
+        return;
+      }
+      if (d.state) {
+        renderFullState(d.state);
+      }
+      if (d.intent === "poll_start" && d.state?.live_poll) {
+        playPreviewSound(d.state.live_poll.sound_url || "preset:chime");
+      } else if (d.intent === "wheel_spin" && d.state) {
+        spinMiniWheel(d.state.wheel_prizes || [], d.state.wheel_last_prize);
+        playSynthPreset("preset:victory");
+      } else if (d.intent === "alert" && d.alert) {
+        showCanvasLivePreview("alerts", d.alert);
+        playPreviewSound(d.alert.sound_url || "preset:chime");
+      }
+      vcInput.value = "";
+      const summary = d.summary || "Orden aplicada en el stream ✓";
+      const heard = d.transcript || spokenText || "";
+      setVoiceStatus(heard ? `✓ «${heard}» → ${summary}` : `✓ ${summary}`, "ok");
+      toast(summary);
+    }
+
+    async function submitAiTextCommand(rawText) {
       const text = String(rawText || "").trim();
       if (!text || busy) return;
       busy = true;
@@ -1384,27 +1425,7 @@
           text,
           default_sound: getSelectedPollSound(),
         });
-        if (!d.ok) {
-          setVoiceStatus(`⚠️ ${d.error || "No se pudo ejecutar la orden"}`, "err");
-          toast(d.error || "Orden no reconocida");
-          return;
-        }
-        if (d.state) {
-          renderFullState(d.state);
-        }
-        if (d.intent === "poll_start" && d.state?.live_poll) {
-          playPreviewSound(d.state.live_poll.sound_url || "preset:chime");
-        } else if (d.intent === "wheel_spin" && d.state) {
-          spinMiniWheel(d.state.wheel_prizes || [], d.state.wheel_last_prize);
-          playSynthPreset("preset:victory");
-        } else if (d.intent === "alert" && d.alert) {
-          showCanvasLivePreview("alerts", d.alert);
-          playPreviewSound(d.alert.sound_url || "preset:chime");
-        }
-        vcInput.value = "";
-        const summary = d.summary || "Orden aplicada en el stream ✓";
-        setVoiceStatus(`✓ ${summary}`, "ok");
-        toast(summary);
+        handleCommandResult(d, text);
       } catch {
         setVoiceStatus("⚠️ Error de red al contactar con MiniBio.", "err");
       } finally {
@@ -1414,78 +1435,180 @@
       }
     }
 
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || "");
+          const comma = res.indexOf(",");
+          resolve(comma >= 0 ? res.slice(comma + 1) : res);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function submitAiAudioBlob(blob) {
+      if (!blob || blob.size < 350 || busy) {
+        setVoiceStatus("Habla una frase corta y vuelve a pulsar para enviar.", "err");
+        return;
+      }
+      busy = true;
+      micBtn.classList.add("is-busy");
+      vcSendBtn.disabled = true;
+      setVoiceStatus("🤖 Transcribiendo voz con Whisper IA…", "");
+      try {
+        const audioBase64 = await blobToBase64(blob);
+        const d = await api("/api/stream/ai-voice", "POST", {
+          audio_base64: audioBase64,
+          mime_type: blob.type || "audio/webm",
+          default_sound: getSelectedPollSound(),
+        });
+        if (d?.transcript) vcInput.value = d.transcript;
+        handleCommandResult(d, d?.transcript || "");
+      } catch {
+        setVoiceStatus("⚠️ Error al enviar audio a Cloudflare Workers AI.", "err");
+      } finally {
+        busy = false;
+        micBtn.classList.remove("is-busy");
+        vcSendBtn.disabled = false;
+      }
+    }
+
+    function stopRecordingNow() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        try { mediaRecorder.stop(); } catch {}
+      } else {
+        cleanupMicStream();
+        setListeningUi(false);
+      }
+    }
+
+    function startSilenceWatcher(stream) {
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        let spokeOnce = false;
+        let loudFrames = 0;
+        let silentSince = 0;
+
+        const tick = () => {
+          if (!listening || !activeStream) {
+            try { source.disconnect(); } catch {}
+            return;
+          }
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = performance.now();
+
+          if (rms > 0.024) {
+            loudFrames++;
+            if (loudFrames >= 4) spokeOnce = true;
+            silentSince = 0;
+          } else if (spokeOnce && rms < 0.014) {
+            if (!silentSince) silentSince = now;
+            else if (now - silentSince > 1400 && now - recordStartedAt > 1100) {
+              try { source.disconnect(); } catch {}
+              stopRecordingNow();
+              return;
+            }
+          }
+          vadRaf = requestAnimationFrame(tick);
+        };
+        vadRaf = requestAnimationFrame(tick);
+      } catch {}
+    }
+
     vcForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (listening && recognition) {
-        submittedFromSession = true;
-        const txt = vcInput.value.trim() || latestTranscript.trim();
-        try { recognition.stop(); } catch {}
-        setListeningUi(false);
-        submitAiCommand(txt);
+      if (listening) {
+        stopRecordingNow();
         return;
       }
-      submitAiCommand(vcInput.value);
+      submitAiTextCommand(vcInput.value);
     });
 
-    micBtn.addEventListener("click", () => {
+    micBtn.addEventListener("click", async () => {
       getAudioCtx();
       if (busy) return;
-      if (!SpeechRec) {
+      if (listening) {
+        stopRecordingNow();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
         vcInput.focus();
-        setVoiceStatus("Usa el micrófono 🎤 del teclado de tu Android y pulsa ⚡ Lanzar.", "err");
+        setVoiceStatus("Tu navegador no soporta grabación directa; usa el 🎤 del teclado y pulsa ⚡ Lanzar.", "err");
         return;
       }
-      if (listening && recognition) {
-        try { recognition.stop(); } catch {}
-        return;
-      }
-
-      latestTranscript = "";
-      submittedFromSession = false;
-      vcInput.value = "";
-      recognition = new SpeechRec();
-      recognition.lang = "es-ES";
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      recognition.onstart = () => {
-        setListeningUi(true);
-        setVoiceStatus("🎙️ Habla ahora… (ej: «Encuesta versus ¿gano o pierdo? sí o no»)", "");
-      };
-
-      recognition.onresult = (ev) => {
-        let full = "";
-        for (let i = 0; i < ev.results.length; i++) {
-          full += ev.results[i][0].transcript;
-        }
-        latestTranscript = full.trim();
-        vcInput.value = latestTranscript;
-      };
-
-      recognition.onerror = (ev) => {
-        setListeningUi(false);
-        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-          setVoiceStatus("⚠️ Permiso de micrófono bloqueado en Chrome. Actívalo en el candado de la URL o usa el 🎤 del teclado.", "err");
-        } else if (ev.error === "no-speech") {
-          setVoiceStatus("No se detectó voz. Toca 🎤 Dictar a IA e inténtalo de nuevo.", "err");
-        } else if (ev.error !== "aborted") {
-          setVoiceStatus(`⚠️ Micrófono: ${ev.error}`, "err");
-        }
-      };
-
-      recognition.onend = () => {
-        setListeningUi(false);
-        if (!submittedFromSession && latestTranscript) {
-          submittedFromSession = true;
-          submitAiCommand(latestTranscript);
-        }
-      };
 
       try {
-        recognition.start();
-      } catch {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        activeStream = stream;
+        audioChunks = [];
+
+        const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+        let mimeType = "";
+        for (const c of candidates) {
+          if (typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(c)) {
+            mimeType = c;
+            break;
+          }
+        }
+
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        recordStartedAt = performance.now();
+
+        mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+        };
+
+        mediaRecorder.onerror = () => {
+          cleanupMicStream();
+          setListeningUi(false);
+          setVoiceStatus("⚠️ No se pudo grabar el micrófono.", "err");
+        };
+
+        mediaRecorder.onstop = () => {
+          const finalType = mediaRecorder?.mimeType || mimeType || "audio/webm";
+          const elapsed = performance.now() - recordStartedAt;
+          cleanupMicStream();
+          setListeningUi(false);
+          const blob = new Blob(audioChunks, { type: finalType });
+          audioChunks = [];
+          if (elapsed < 320 || blob.size < 350) {
+            setVoiceStatus("Grabación muy corta. Toca 🎤 Dictar a IA, di tu orden y toca 🔴 Enviar voz.", "err");
+            return;
+          }
+          submitAiAudioBlob(blob);
+        };
+
+        mediaRecorder.start(200);
+        setListeningUi(true);
+        setVoiceStatus("🎙️ Grabando… di tu orden y haz una pausa (o toca 🔴 Enviar voz).", "");
+        startSilenceWatcher(stream);
+        maxRecordTimer = setTimeout(() => {
+          if (listening) stopRecordingNow();
+        }, 11000);
+      } catch (err) {
+        cleanupMicStream();
         setListeningUi(false);
+        const name = err?.name || "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          setVoiceStatus("⚠️ Permiso de micrófono denegado. Actívalo en el candado de la barra de dirección.", "err");
+        } else if (name === "NotFoundError") {
+          setVoiceStatus("⚠️ No se detectó ningún micrófono conectado.", "err");
+        } else {
+          setVoiceStatus(`⚠️ No se pudo abrir el micrófono (${name || "error"}).`, "err");
+        }
       }
     });
   })();

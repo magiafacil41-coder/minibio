@@ -536,6 +536,10 @@ async function handleStreamApi(path, req, env) {
     return await handleVoiceAiCommand(req, env);
   }
 
+  if (path === "/api/stream/ai-voice" && req.method === "POST") {
+    return await handleVoiceAudioAiCommand(req, env);
+  }
+
   if (path === "/api/stream/chat" && req.method === "POST") {
     const p = await readSafeJson(req, 2048); if (p.error) return json({ ok: false, error: p.error }, p.status);
     await env.DB.prepare("UPDATE stream_state SET last_webhook_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
@@ -908,7 +912,7 @@ async function handleQaApi(path, req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=17`, { cf: { cacheTtl: 10, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=18`, { cf: { cacheTtl: 10, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
 }
@@ -1037,15 +1041,68 @@ async function parseVoiceWithWorkersAi(text, env, actions) {
   return null;
 }
 
+async function transcribeAudioWithWorkersAi(base64Audio, env) {
+  if (!env.AI || typeof env.AI.run !== "function") {
+    throw new Error("Workers AI no está vinculado");
+  }
+  const cleanB64 = String(base64Audio || "").replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+  if (!cleanB64 || cleanB64.length < 100) return "";
+
+  try {
+    const res = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+      audio: cleanB64,
+      task: "transcribe",
+      language: "es",
+      initial_prompt: "Comandos en español para stream de Roblox: crea una encuesta, versus, barras, alerta, gira la ruleta, oculta la encuesta, contador, bocina, victoria, campanilla.",
+    });
+    const txt = cleanStr(String(res?.text || ""), 300);
+    if (txt) return txt;
+  } catch (err) {
+    console.error(JSON.stringify({ msg: "whisper_v3_turbo_fallback", error: String(err) }));
+  }
+
+  // Fallback to @cf/openai/whisper (Uint8Array array format)
+  const bin = atob(cleanB64);
+  const bytes = new Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const res2 = await env.AI.run("@cf/openai/whisper", { audio: bytes });
+  return cleanStr(String(res2?.text || ""), 300);
+}
+
+async function handleVoiceAudioAiCommand(req, env) {
+  const p = await readSafeJson(req, 1572864); // max 1.5 MB base64 audio (~45s opus)
+  if (p.error) return json({ ok: false, error: p.error }, p.status);
+  const b64 = typeof p.data?.audio_base64 === "string" ? p.data.audio_base64 : "";
+  if (!b64 || b64.length < 120) {
+    return json({ ok: false, error: "Audio vacío o demasiado corto" }, 400);
+  }
+  let transcript = "";
+  try {
+    transcript = await transcribeAudioWithWorkersAi(b64, env);
+  } catch (err) {
+    console.error(JSON.stringify({ msg: "whisper_failed", error: String(err) }));
+    return json({ ok: false, error: "No se pudo transcribir el audio con Whisper IA" }, 502);
+  }
+  const lowT = transcript.toLowerCase();
+  if (!transcript || /amara\.org|subt[ií]tulos realizados/i.test(lowT)) {
+    return json({ ok: false, error: "No se escuchó ninguna frase clara. Habla más cerca del micrófono." }, 422);
+  }
+  return await executeParsedVoiceCommand(transcript, p.data?.default_sound, env, transcript);
+}
+
 async function handleVoiceAiCommand(req, env) {
   const p = await readSafeJson(req, 4096);
   if (p.error) return json({ ok: false, error: p.error }, p.status);
   const text = cleanStr(p.data?.text || "", 300);
   if (!text) return json({ ok: false, error: "Dicta una orden primero" }, 400);
+  return await executeParsedVoiceCommand(text, p.data?.default_sound, env, "");
+}
 
+async function executeParsedVoiceCommand(text, defaultSoundInput, env, transcript) {
+  const withTr = (obj, status = 200) => json(transcript ? { ...obj, transcript } : obj, status);
   const actions = await getStreamActions(env);
   const curState = await getStreamStateRow(env, actions);
-  const defaultSoundRaw = p.data?.default_sound || curState.live_poll?.sound_url || "preset:chime";
+  const defaultSoundRaw = defaultSoundInput || curState.live_poll?.sound_url || "preset:chime";
   const resolvedDefaultSound = (await resolveSoundUrl(defaultSoundRaw)) || "preset:chime";
 
   const aiPlan = (await parseVoiceWithWorkersAi(text, env, actions)) || fallbackParseVoiceCommand(text, actions);
@@ -1083,7 +1140,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
       .bind(JSON.stringify(poll))
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "poll_start",
       summary: `📊 Encuesta en vivo: ${q} (${options.map((o) => o.label).join(" vs ")})`,
@@ -1096,7 +1153,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
       .bind(JSON.stringify(poll))
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "poll_stop",
       summary: "👁️ Encuesta ocultada del stream",
@@ -1110,7 +1167,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("UPDATE stream_state SET wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
       .bind(winner)
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "wheel_spin",
       summary: `🎡 Ruleta girando → ${winner}`,
@@ -1126,7 +1183,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('manual', ?, ?, 0, ?)")
       .bind(title, message, JSON.stringify(payload))
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "alert",
       alert: payload,
@@ -1142,7 +1199,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("UPDATE stream_state SET counter_value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
       .bind(nextVal)
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "counter",
       summary: `🔢 ${curState.counter_title}: ${nextVal}`,
@@ -1156,7 +1213,7 @@ async function handleVoiceAiCommand(req, env) {
     await env.DB.prepare("UPDATE stream_state SET goal_current = ?, goal_target = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
       .bind(nextCur, nextTarget)
       .run();
-    return json({
+    return withTr({
       ok: true,
       intent: "goal",
       summary: `🎯 Meta: ${nextCur}/${nextTarget}`,
@@ -1170,7 +1227,7 @@ async function handleVoiceAiCommand(req, env) {
       actions.find((a) => text.toLowerCase().includes(a.name.toLowerCase()));
     if (act) {
       await executeAction({ ...act, enabled: 1 }, env, { user: "Koorzha", gift: act.name });
-      return json({
+      return withTr({
         ok: true,
         intent: "action_trigger",
         summary: `⚡ Acción disparada: ${act.name}`,
@@ -1179,7 +1236,7 @@ async function handleVoiceAiCommand(req, env) {
     }
   }
 
-  return json({
+  return withTr({
     ok: false,
     error: "No entendí esa orden. Di por ejemplo: «Encuesta ¿sobrevivo o caigo? sí o no»",
   }, 422);
