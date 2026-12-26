@@ -444,6 +444,71 @@ async function executeAction(action, env, ctx = {}) {
   return { payload, wheel_winner: wheelWinner };
 }
 
+async function ensureStreamExtraTables(env) {
+  await env.DB.batch([
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS stream_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    ),
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS stream_chat_users (username TEXT PRIMARY KEY, authorized INTEGER NOT NULL DEFAULT 0, last_seen TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))"
+    ),
+  ]);
+}
+
+async function getAutoQaEnabled(env) {
+  await ensureStreamExtraTables(env);
+  const row = await env.DB.prepare("SELECT value FROM stream_settings WHERE key = 'auto_qa_on_screen'").first();
+  return row?.value === "1";
+}
+
+async function getStreamChatUsers(env) {
+  await ensureStreamExtraTables(env);
+  const res = await env.DB.prepare(
+    "SELECT username, authorized, last_seen FROM stream_chat_users ORDER BY authorized DESC, last_seen DESC LIMIT 80"
+  ).all();
+  return (res.results || []).map((r) => ({
+    username: r.username,
+    authorized: Number(r.authorized) === 1,
+    last_seen: r.last_seen || "",
+  }));
+}
+
+async function moderateAnonymousMessage(msg, env) {
+  const low = msg.toLowerCase();
+  // 1. Block URLs, domains, links, or obvious spam
+  if (/https?:\/\/|www\.|\.(com|net|org|io|gg|tv|xyz|me|ly|ru|tk)\b/i.test(low)) {
+    return false;
+  }
+  // 2. Fast keyword guard for severe slurs/obscenity
+  if (/\b(puta|puto|verga|pene|vagina|porno|xxx|nazi|suicid|mátate|matate|cog[eé]r|follar)\b/i.test(low)) {
+    return false;
+  }
+  // 3. Workers AI moderation check
+  if (env.AI && typeof env.AI.run === "function") {
+    try {
+      const out = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [
+          {
+            role: "system",
+            content:
+              'Eres moderador de un stream familiar de Roblox en TikTok. Responde SOLO JSON {"safe":true} o {"safe":false}. Marca safe:false si el mensaje contiene groserías, obscenidades, contenido sexual, odio, acoso, enlaces, promoción o spam.',
+          },
+          { role: "user", content: msg },
+        ],
+        temperature: 0,
+        max_tokens: 30,
+      });
+      const raw = typeof out === "string" ? out : String(out?.response || "");
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (m) {
+        const parsed = JSON.parse(m[0]);
+        if (typeof parsed.safe === "boolean") return parsed.safe;
+      }
+    } catch {}
+  }
+  return true;
+}
+
 async function handleStreamApi(path, req, env) {
   if (path === "/api/stream/login" && req.method === "POST") {
     const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
@@ -464,9 +529,36 @@ async function handleStreamApi(path, req, env) {
   if (!(await verifyStreamOrAdmin(req, env))) return json({ ok: false, error: "Unauthorized" }, 401);
 
   if (path === "/api/stream/state" && req.method === "GET") {
-    const [actions, events] = await Promise.all([getStreamActions(env), getStreamEvents(env)]);
+    const [actions, events, autoQa, chatUsers] = await Promise.all([
+      getStreamActions(env),
+      getStreamEvents(env),
+      getAutoQaEnabled(env),
+      getStreamChatUsers(env),
+    ]);
     const state = await getStreamStateRow(env, actions);
-    return json({ ok: true, state, actions, events, stream_key: String(env.STREAM_KEY || "") });
+    return json({ ok: true, state, actions, events, auto_qa: autoQa, chat_users: chatUsers, stream_key: String(env.STREAM_KEY || "") });
+  }
+
+  if (path === "/api/stream/auto-qa" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    await ensureStreamExtraTables(env);
+    const enabled = Boolean(p.data?.enabled);
+    await env.DB.prepare("INSERT OR REPLACE INTO stream_settings (key, value) VALUES ('auto_qa_on_screen', ?)")
+      .bind(enabled ? "1" : "0")
+      .run();
+    return json({ ok: true, auto_qa: enabled });
+  }
+
+  if (path === "/api/stream/chat-users/toggle" && req.method === "POST") {
+    const p = await readSafeJson(req, 1024); if (p.error) return json({ ok: false, error: p.error }, p.status);
+    await ensureStreamExtraTables(env);
+    const username = cleanStr(p.data?.username || "", 40);
+    if (!username) return json({ ok: false, error: "username required" }, 400);
+    const auth = p.data?.authorized ? 1 : 0;
+    await env.DB.prepare(
+      "INSERT INTO stream_chat_users (username, authorized, last_seen) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now')) ON CONFLICT(username) DO UPDATE SET authorized = excluded.authorized"
+    ).bind(username, auth).run();
+    return json({ ok: true, chat_users: await getStreamChatUsers(env) });
   }
 
   if (path === "/api/stream/resolve-audio" && req.method === "POST") {
@@ -543,7 +635,44 @@ async function handleStreamApi(path, req, env) {
   if (path === "/api/stream/chat" && req.method === "POST") {
     const p = await readSafeJson(req, 2048); if (p.error) return json({ ok: false, error: p.error }, p.status);
     await env.DB.prepare("UPDATE stream_state SET last_webhook_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").run();
-    const text = cleanStr(p.data?.text || "", 200).toLowerCase();
+    const rawUser = cleanStr(p.data?.user || "", 40);
+    const rawText = cleanStr(p.data?.text || "", 200);
+    const text = rawText.toLowerCase();
+
+    if (rawUser && rawUser !== "TikFinityBridge" && rawUser !== "TestViewer" && rawUser !== "ChatSim") {
+      await ensureStreamExtraTables(env);
+      await env.DB.prepare(
+        "INSERT INTO stream_chat_users (username, authorized, last_seen) VALUES (?, 0, strftime('%Y-%m-%dT%H:%M:%SZ','now')) ON CONFLICT(username) DO UPDATE SET last_seen = excluded.last_seen"
+      ).bind(rawUser).run();
+
+      if (text.startsWith("!encuesta ") || text.startsWith("!poll ")) {
+        const uRow = await env.DB.prepare("SELECT authorized FROM stream_chat_users WHERE username = ?").bind(rawUser).first();
+        if (uRow && Number(uRow.authorized) === 1) {
+          const cmdBody = rawText.replace(/^!(encuesta|poll)\s+/i, "").trim();
+          const parts = cmdBody.split("|").map((s) => s.trim()).filter(Boolean);
+          if (parts.length >= 1) {
+            let q = cleanStr(parts[0], 80);
+            if (q && !q.endsWith("?")) q = `${q}?`;
+            if (q && !q.startsWith("¿")) q = `¿${q}`;
+            const optLabels = parts.length >= 2 ? parts.slice(1, 7) : ["Sí", "No"];
+            const curState = await getStreamStateRow(env);
+            const pollObj = {
+              active: true,
+              question: q,
+              style: optLabels.length === 2 ? "versus" : "bars",
+              sound_url: curState.live_poll?.sound_url || "preset:chime",
+              launch_id: Date.now(),
+              options: optLabels.map((lbl, i) => ({ cmd: `!${i + 1}`, label: cleanStr(lbl, 40), votes: 0 })),
+            };
+            await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+              .bind(JSON.stringify(pollObj))
+              .run();
+            return json({ ok: true, created_poll: true, by: rawUser, live_poll: pollObj });
+          }
+        }
+      }
+    }
+
     const state = await getStreamStateRow(env);
     const poll = state.live_poll;
     let matched = "";
@@ -810,8 +939,30 @@ async function handleWidgetQa(req, env) {
   const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
   const wid = cleanStr(p.data?.widget_id || "qa", 64), msg = cleanStr(p.data?.message, 240); if (!msg || msg.length < 2) return json({ ok: false, error: "Mensaje muy corto" }, 400);
   const { device, country } = metaFrom(req);
-  await env.DB.batch([env.DB.prepare("INSERT INTO qa_messages (widget_id, message, country, device) VALUES (?, ?, ?, ?)").bind(wid, msg, country, device), env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Pregunta anónima', 'widget', 'Directo', ?, ?, 'qa_message')").bind(wid, device, country)]);
-  return json({ ok: true });
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO qa_messages (widget_id, message, country, device) VALUES (?, ?, ?, ?)").bind(wid, msg, country, device),
+    env.DB.prepare("INSERT INTO events (event_type, link_id, link_label, grid_type, referrer, device, country, meta) VALUES ('reaction', ?, 'Pregunta anónima', 'widget', 'Directo', ?, ?, 'qa_message')").bind(wid, device, country),
+  ]);
+  let autoShown = false;
+  if (await getAutoQaEnabled(env)) {
+    const safe = await moderateAnonymousMessage(msg, env);
+    if (safe) {
+      const payload = {
+        title: "💬 Pregunta Anónima",
+        message: msg.slice(0, 140),
+        anim: "pop",
+        style: "glass",
+        duration: 7,
+        sound_url: "preset:pop",
+        screen: "Screen 1",
+      };
+      await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('qa', ?, ?, 0, ?)")
+        .bind(payload.title, payload.message, JSON.stringify(payload))
+        .run();
+      autoShown = true;
+    }
+  }
+  return json({ ok: true, auto_shown: autoShown });
 }
 
 async function handleWidgetSubscribe(req, env) {

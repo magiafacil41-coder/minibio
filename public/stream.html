@@ -71,6 +71,7 @@
             <option value="custom">🔗 MP3 propio</option>
           </select>
           <button id="vc-sound-preview-btn" type="button" class="st-btn st-btn-ghost st-btn-sm" title="Probar sonido de encuesta">🔊</button>
+          <button id="vc-auto-qa-btn" type="button" class="st-btn st-btn-ghost st-btn-sm" title="Mostrar mensajes anónimos automáticamente en OBS con filtro IA">🤖 Auto-Q&A: OFF</button>
           <button id="vc-hide-poll-btn" type="button" class="st-btn st-btn-danger st-btn-sm" hidden>👁️ Ocultar</button>
         </div>
       </div>
@@ -363,6 +364,17 @@
               <div class="st-group-head"><span>RESULTADOS EN TIEMPO REAL (CLIC PARA PROBAR +1)</span></div>
               <div id="lp-votes-preview" class="st-poll-bars"></div>
             </div>
+          </section>
+
+          <section class="st-card">
+            <div class="st-card-head st-wrap">
+              <div>
+                <h2>🛡️ Usuarios Autorizados para Crear Encuestas</h2>
+                <p class="st-hint">Quienes autorices pueden lanzar encuestas desde el chat con <code>!encuesta ¿Pregunta? | Opción 1 | Opción 2</code>.</p>
+              </div>
+              <span id="cu-count-pill" class="st-pill">0 autorizados</span>
+            </div>
+            <div id="cu-list" class="st-list-scroll"></div>
           </section>
         </div>
 

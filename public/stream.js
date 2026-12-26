@@ -34,6 +34,8 @@
       { cmd: "!2", label: "Roblox", votes: 0 },
     ],
   };
+  let autoQaEnabled = false;
+  let chatUsers = [];
 
   let draggingEl = null;
   let selectedLayerId = null;
@@ -1613,6 +1615,67 @@
     });
   })();
 
+  // Auto-Q&A Toggle + Authorized Chat Users
+  function renderAutoQaButton() {
+    const btn = document.getElementById("vc-auto-qa-btn");
+    if (!btn) return;
+    btn.textContent = autoQaEnabled ? "🤖 Auto-Q&A: ON" : "🤖 Auto-Q&A: OFF";
+    btn.className = `st-btn st-btn-sm ${autoQaEnabled ? "st-btn-primary" : "st-btn-ghost"}`;
+  }
+
+  function renderChatUsers() {
+    const box = document.getElementById("cu-list");
+    const pill = document.getElementById("cu-count-pill");
+    if (!box) return;
+    const authCount = chatUsers.filter((u) => u.authorized).length;
+    if (pill) pill.textContent = `${authCount} autorizado${authCount === 1 ? "" : "s"}`;
+    if (!chatUsers.length) {
+      box.innerHTML = `<div class="st-empty">Aún no hay usuarios detectados. Aparecerán aquí en cuanto escriban en el chat del stream.</div>`;
+      return;
+    }
+    box.innerHTML = chatUsers
+      .map(
+        (u) => `
+          <div class="st-item-row">
+            <div class="st-item-main">
+              <div class="st-item-title">
+                <span>👤 ${esc(u.username)}</span>
+                ${u.authorized ? `<span class="st-tag style">✓ Autorizado</span>` : `<span class="st-tag">Chat</span>`}
+              </div>
+            </div>
+            <div class="st-item-controls">
+              <button type="button" class="st-btn st-btn-sm ${u.authorized ? "st-btn-danger" : "st-btn-primary"}" data-cu-toggle="${esc(u.username)}" data-cu-next="${u.authorized ? "0" : "1"}">
+                ${u.authorized ? "Quitar permiso" : "Autorizar"}
+              </button>
+            </div>
+          </div>`
+      )
+      .join("");
+
+    box.querySelectorAll("[data-cu-toggle]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const username = b.dataset.cuToggle;
+        const authorized = b.dataset.cuNext === "1";
+        const d = await api("/api/stream/chat-users/toggle", "POST", { username, authorized });
+        if (d.ok) {
+          chatUsers = d.chat_users || [];
+          renderChatUsers();
+          toast(authorized ? `✓ ${username} autorizado para crear encuestas` : `Permiso quitado a ${username}`);
+        }
+      })
+    );
+  }
+
+  document.getElementById("vc-auto-qa-btn")?.addEventListener("click", async () => {
+    const next = !autoQaEnabled;
+    const d = await api("/api/stream/auto-qa", "POST", { enabled: next });
+    if (d.ok) {
+      autoQaEnabled = Boolean(d.auto_qa);
+      renderAutoQaButton();
+      toast(autoQaEnabled ? "🤖 Auto-Q&A activado con filtro IA ✓" : "Auto-Q&A desactivado");
+    }
+  });
+
   // Initial Boot + Non-intrusive 5s Heartbeat
   api("/api/stream/state")
     .then((d) => {
@@ -1623,11 +1686,15 @@
       }
       actions = d.actions || [];
       events = d.events || [];
+      autoQaEnabled = Boolean(d.auto_qa);
+      chatUsers = d.chat_users || [];
       if (actions.length && !selectedLayerId) selectedLayerId = actions[0].id;
       renderFullState(d.state);
       renderActions();
       renderEvents();
       renderLinks();
+      renderAutoQaButton();
+      renderChatUsers();
     })
     .catch(() => {});
 
@@ -1637,6 +1704,10 @@
       .then((d) => {
         if (!d.ok) return;
         renderStateNumbersOnly(d.state);
+        if (Array.isArray(d.chat_users)) {
+          chatUsers = d.chat_users;
+          renderChatUsers();
+        }
       })
       .catch(() => {});
   }, 5000);
