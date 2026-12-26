@@ -383,22 +383,30 @@
   }
 
   function buildLayerRowHtml(id, cfg, isAction) {
+    const isPollWidget = id === "poll";
+    if (isPollWidget) cfg.visible = true;
     const cls = [
       "st-layer-card",
       isAction ? "is-action-card" : "is-widget-card",
       selectedLayerId === id ? "is-active" : "",
-      !cfg.visible ? "is-muted" : "",
+      !isPollWidget && !cfg.visible ? "is-muted" : "",
     ]
       .filter(Boolean)
       .join(" ");
 
+    const leftControl = isPollWidget
+      ? `<span class="st-layer-name" title="La visibilidad se controla automáticamente al lanzar o cerrar una encuesta">
+           <span>${esc(cfg.label)}</span>
+         </span>`
+      : `<label class="st-layer-name" title="${esc(cfg.label)}">
+           <input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""} title="Mostrar u ocultar en el stream" />
+           <span>${esc(cfg.label)}</span>
+         </label>`;
+
     return `
       <div class="${cls}" data-layer-row="${esc(id)}">
         <div class="st-layer-top">
-          <label class="st-layer-name" title="${esc(cfg.label)}">
-            <input type="checkbox" data-vis="${esc(id)}" ${cfg.visible ? "checked" : ""} title="Mostrar u ocultar en el stream" />
-            <span>${esc(cfg.label)}</span>
-          </label>
+          ${leftControl}
           ${
             isAction
               ? `<button type="button" class="st-btn-mini" data-layer-test="${esc(id)}" title="Probar acción">▶</button>`
@@ -1031,23 +1039,29 @@
     return mode || "preset:chime";
   }
 
-  function syncPollTimerControls() {
-    const pinned = Boolean(document.getElementById("lp-pinned")?.checked);
-    const always = Boolean(document.getElementById("lp-always-active")?.checked);
-    const locked = pinned || always;
+  let pollModePinned = false;
+
+  function setPollModePinned(isPin) {
+    pollModePinned = Boolean(isPin);
+    const btnTimer = document.getElementById("lp-mode-timer");
+    const btnPin = document.getElementById("lp-mode-pin");
     const durWrap = document.getElementById("lp-duration-wrap");
-    const durInp = document.getElementById("lp-duration");
     const presets = document.getElementById("lp-dur-presets");
     const hint = document.getElementById("lp-timer-hint");
-    if (durInp) durInp.disabled = locked;
-    if (durWrap) durWrap.style.opacity = locked ? "0.45" : "1";
-    if (presets) presets.style.opacity = locked ? "0.45" : "1";
+    if (btnTimer) {
+      btnTimer.classList.toggle("st-btn-primary", !pollModePinned);
+      btnTimer.classList.toggle("st-btn-ghost", pollModePinned);
+    }
+    if (btnPin) {
+      btnPin.classList.toggle("st-btn-primary", pollModePinned);
+      btnPin.classList.toggle("st-btn-ghost", !pollModePinned);
+    }
+    if (durWrap) durWrap.hidden = pollModePinned;
+    if (presets) presets.hidden = pollModePinned;
     if (hint) {
-      hint.innerHTML = always
-        ? "♾️ <strong>Siempre activo:</strong> la encuesta permanecerá activa sin apagarse."
-        : pinned
-          ? "📌 <strong>Fijada:</strong> la encuesta no se ocultará sola hasta que la quites."
-          : "Cuando <strong>Fijar</strong> está apagado, dura ese tiempo, muestra el <strong>ganador animado</strong> y se oculta sola.";
+      hint.innerHTML = pollModePinned
+        ? "📌 <strong>Fija:</strong> se queda en pantalla sin temporizador hasta que pulses <strong>Cerrar encuesta</strong> o lances otra."
+        : "⏱️ Cuenta regresiva en pantalla → muestra el <strong>ganador animado</strong> 6s → se cierra sola.";
     }
   }
 
@@ -1055,23 +1069,32 @@
     document.getElementById("lp-question").value = livePoll.question || "";
     document.getElementById("lp-style").value = livePoll.style || "bars";
     document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
-    const pinEl = document.getElementById("lp-pinned");
-    const alwEl = document.getElementById("lp-always-active");
     const durEl = document.getElementById("lp-duration");
-    if (pinEl) pinEl.checked = Boolean(livePoll.pinned);
-    if (alwEl) alwEl.checked = Boolean(livePoll.always_active);
     if (durEl) durEl.value = Math.max(10, Math.min(300, Number(livePoll.duration || 60)));
-    syncPollTimerControls();
+    setPollModePinned(Boolean(livePoll.pinned || livePoll.always_active));
     syncPollSoundUi(livePoll.sound_url || "preset:chime");
     renderLivePollVotesOnly();
   }
 
   function renderLivePollVotesOnly() {
     const pill = document.getElementById("lp-status-pill");
-    const tog = document.getElementById("lp-toggle-btn");
+    const launchBtn = document.getElementById("lp-launch-btn");
+    const stopBtn = document.getElementById("lp-stop-btn");
+    const saveBtn = document.getElementById("lp-save-btn");
     const hideQuick = document.getElementById("vc-hide-poll-btn");
-    pill.textContent = livePoll.active ? "🟢 En pantalla" : "⚪ Oculta";
-    tog.textContent = livePoll.active ? "Ocultar de pantalla" : "Mostrar en pantalla";
+    const isPinnedNow = Boolean(livePoll.pinned || livePoll.always_active);
+
+    if (livePoll.active) {
+      pill.textContent = isPinnedNow ? "📌 Fija en pantalla" : `🟢 En vivo (${Number(livePoll.duration || 60)}s)`;
+      if (launchBtn) launchBtn.textContent = "🔄 Relanzar (0 votos)";
+      if (stopBtn) stopBtn.hidden = false;
+      if (saveBtn) saveBtn.textContent = "💾 Actualizar en vivo";
+    } else {
+      pill.textContent = "⚪ Sin encuesta activa";
+      if (launchBtn) launchBtn.textContent = "🚀 Lanzar encuesta";
+      if (stopBtn) stopBtn.hidden = true;
+      if (saveBtn) saveBtn.textContent = "💾 Guardar ajustes";
+    }
     if (hideQuick) hideQuick.hidden = !livePoll.active;
 
     const opts = livePoll.options || [];
@@ -1123,8 +1146,7 @@
     }));
     const nextActive = typeof overrideActive === "boolean" ? overrideActive : livePoll.active;
     const soundUrl = getSelectedPollSound();
-    const pinned = Boolean(document.getElementById("lp-pinned")?.checked);
-    const alwaysActive = Boolean(document.getElementById("lp-always-active")?.checked);
+    const pinned = Boolean(pollModePinned);
     const duration = Math.max(10, Math.min(300, Math.round(Number(document.getElementById("lp-duration")?.value || 60))));
     const payload = {
       active: nextActive,
@@ -1132,16 +1154,16 @@
       style: document.getElementById("lp-style").value,
       sound_url: soundUrl,
       pinned,
-      always_active: alwaysActive,
+      always_active: false,
       duration,
-      bump_launch: Boolean(nextActive && !livePoll.active),
+      bump_launch: Boolean(resetVotes || (nextActive && !livePoll.active)),
       options,
     };
     const d = await api("/api/stream/poll-config", "POST", payload);
     if (d.ok) {
       livePoll = d.state.live_poll;
       populateLivePollForm();
-      toast(resetVotes ? "Votos reiniciados" : livePoll.active ? "Encuesta activa en pantalla ✓" : "Encuesta guardada ✓");
+      toast(!nextActive ? "Encuesta cerrada ✓" : resetVotes ? "Encuesta lanzada en pantalla ✓" : "Ajustes guardados ✓");
     }
   }
 
@@ -1198,18 +1220,19 @@
 
   document.getElementById("vc-hide-poll-btn").addEventListener("click", () => saveLivePoll(false, false));
 
-  document.getElementById("lp-pinned")?.addEventListener("change", syncPollTimerControls);
-  document.getElementById("lp-always-active")?.addEventListener("change", syncPollTimerControls);
+  document.getElementById("lp-mode-timer")?.addEventListener("click", () => setPollModePinned(false));
+  document.getElementById("lp-mode-pin")?.addEventListener("click", () => setPollModePinned(true));
   document.querySelectorAll("[data-lp-dur]").forEach((b) =>
     b.addEventListener("click", () => {
       const el = document.getElementById("lp-duration");
-      if (el && !el.disabled) el.value = b.dataset.lpDur;
+      if (el) el.value = b.dataset.lpDur;
+      setPollModePinned(false);
     })
   );
 
+  document.getElementById("lp-launch-btn")?.addEventListener("click", () => saveLivePoll(true, true));
+  document.getElementById("lp-stop-btn")?.addEventListener("click", () => saveLivePoll(false, false));
   document.getElementById("lp-save-btn").addEventListener("click", () => saveLivePoll(undefined, false));
-  document.getElementById("lp-toggle-btn").addEventListener("click", () => saveLivePoll(!livePoll.active, false));
-  document.getElementById("lp-reset-btn").addEventListener("click", () => saveLivePoll(undefined, true));
 
   function isFocused(id) {
     return document.activeElement && document.activeElement.id === id;

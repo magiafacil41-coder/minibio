@@ -448,7 +448,8 @@
           const slot = slots[name];
           const showMode = isAll || mode === name;
           const cfg = els[name] || DEFAULT_EL[name];
-          if (!showMode || cfg.visible === false) { slot.style.display = "none"; continue; }
+          const isVisible = name === "poll" ? true : cfg.visible !== false;
+          if (!showMode || !isVisible) { slot.style.display = "none"; continue; }
           slot.style.display = "block";
           const scl = Math.max(0.4, Math.min(2.2, Number(cfg.scale ?? 1)));
           if (isAll || mode === "alerts") {
@@ -618,7 +619,10 @@
           pollWinnerHideTimer = setTimeout(() => {
             slots.poll.style.opacity = "0";
             setTimeout(() => {
-              if (pollWinnerShowingForKey) slots.poll.innerHTML = "";
+              if (pollWinnerShowingForKey) {
+                pollWinnerShowingForKey = "";
+                slots.poll.innerHTML = "";
+              }
             }, 460);
           }, 6000);
         }, curCard ? 430 : 0);
@@ -643,10 +647,13 @@
           pollAutoHideTimer = null;
           clearInterval(pollTickInterval);
           pollTickInterval = null;
+          pollStartMs = 0;
+          if (pollWinnerShowingForKey) {
+            lastPollLaunchKey = "";
+            return;
+          }
           clearTimeout(pollWinnerHideTimer);
           pollWinnerHideTimer = null;
-          pollWinnerShowingForKey = "";
-          pollStartMs = 0;
           slots.poll.style.opacity = "0";
           setTimeout(() => {
             if (!lastPollLaunchKey) slots.poll.innerHTML = "";

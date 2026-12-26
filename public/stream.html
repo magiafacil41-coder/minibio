@@ -73,7 +73,7 @@
           </select>
           <button id="vc-sound-preview-btn" type="button" class="st-btn st-btn-ghost st-btn-sm" title="Probar sonido de encuesta">🔊</button>
           <button id="vc-auto-qa-btn" type="button" class="st-btn st-btn-ghost st-btn-sm" title="Mostrar mensajes anónimos automáticamente en OBS con filtro IA">🤖 Auto-Q&A: OFF</button>
-          <button id="vc-hide-poll-btn" type="button" class="st-btn st-btn-danger st-btn-sm" hidden>👁️ Ocultar</button>
+          <button id="vc-hide-poll-btn" type="button" class="st-btn st-btn-danger st-btn-sm" title="Cerrar la encuesta activa ahora mismo" hidden>⏹️ Cerrar encuesta</button>
         </div>
       </div>
       <div id="vc-status" class="st-voice-status">🎤 Toca <strong>Dictar a IA</strong> en tu móvil para crear encuestas, alertas o girar ruleta.</div>
@@ -333,22 +333,27 @@
             </div>
 
             <div class="st-audio-box" style="margin-bottom:.65rem">
-              <div class="st-row" style="align-items:center;flex-wrap:wrap;gap:.55rem">
-                <label class="st-chk-pill"><input id="lp-always-active" type="checkbox" /> ♾️ Siempre activo</label>
-                <label class="st-chk-pill"><input id="lp-pinned" type="checkbox" /> 📌 Fijar en pantalla</label>
-                <div class="st-field" id="lp-duration-wrap" style="max-width:140px;margin:0">
-                  <label>⏱️ Duración (seg)</label>
+              <div class="st-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem">
+                <div>
+                  <label style="display:block;font-size:.75rem;color:#94a3b8;margin-bottom:.3rem;font-weight:700">Modo de cierre</label>
+                  <div class="st-btn-row" role="group" aria-label="Modo de duración de encuesta" style="gap:.35rem">
+                    <button type="button" id="lp-mode-timer" class="st-btn st-btn-primary st-btn-sm">⏱️ Con tiempo</button>
+                    <button type="button" id="lp-mode-pin" class="st-btn st-btn-ghost st-btn-sm">📌 Fija (sin límite)</button>
+                  </div>
+                </div>
+                <div class="st-field" id="lp-duration-wrap" style="max-width:135px;margin:0">
+                  <label>⏱️ Segundos</label>
                   <input id="lp-duration" type="number" min="10" max="300" value="60" />
                 </div>
               </div>
               <div class="st-btn-row" id="lp-dur-presets" style="margin-top:.45rem">
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="20">20s</button>
-                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="45">45s</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="40">40s</button>
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="60">60s</button>
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="90">90s</button>
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="120">120s</button>
               </div>
-              <p class="st-hint" id="lp-timer-hint" style="margin:.35rem 0 0">Cuando <strong>Fijar</strong> está apagado, la encuesta dura ese tiempo, muestra el ganador animado y se oculta sola.</p>
+              <p class="st-hint" id="lp-timer-hint" style="margin:.35rem 0 0">⏱️ Cuenta regresiva en pantalla → muestra el ganador animado 6s → se cierra sola.</p>
             </div>
 
             <div class="st-audio-box">
@@ -375,9 +380,9 @@
             </div>
 
             <div class="st-btn-row">
-              <button id="lp-toggle-btn" type="button" class="st-btn st-btn-primary">Mostrar en pantalla</button>
-              <button id="lp-save-btn" type="button" class="st-btn st-btn-ghost">Guardar cambios</button>
-              <button id="lp-reset-btn" type="button" class="st-btn st-btn-danger">Reiniciar votos</button>
+              <button id="lp-launch-btn" type="button" class="st-btn st-btn-primary">🚀 Lanzar encuesta</button>
+              <button id="lp-stop-btn" type="button" class="st-btn st-btn-danger" hidden>⏹️ Cerrar encuesta</button>
+              <button id="lp-save-btn" type="button" class="st-btn st-btn-ghost">💾 Guardar ajustes</button>
             </div>
 
             <div class="st-poll-live-box">
