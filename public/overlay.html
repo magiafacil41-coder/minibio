@@ -16,7 +16,7 @@
     }
     .ov-stage { position: relative; width: 100%; height: 100%; }
     .ov-actions-layer { position: absolute; inset: 0; pointer-events: none; }
-    .ov-slot { position: absolute; transform-origin: center center; pointer-events: none; z-index: 10; }
+    .ov-slot { position: absolute; transform-origin: center center; pointer-events: none; z-index: 10; transition: opacity 0.45s ease, transform 0.45s ease; }
     .ov-action-slot { z-index: 20; }
 
     /* Audio unlock pill (only shown if a regular browser blocks autoplay) */
@@ -220,6 +220,7 @@
       let knownVersion = 0;
       let lastSpinId = -1;
       let lastPollLaunchKey = null;
+      let pollAutoHideTimer = null;
       let wheelAngle = 0;
       let wheelHideTimer = null;
       let lastLayout = { elements: {} };
@@ -508,9 +509,12 @@
 
       function renderLivePoll(poll) {
         if (!poll || !poll.active || !Array.isArray(poll.options) || !poll.options.length) {
-          slots.poll.innerHTML = "";
-          if (lastPollLaunchKey === null) lastPollLaunchKey = "";
-          else lastPollLaunchKey = "";
+          clearTimeout(pollAutoHideTimer);
+          slots.poll.style.opacity = "0";
+          setTimeout(() => {
+            if (!lastPollLaunchKey) slots.poll.innerHTML = "";
+          }, 460);
+          lastPollLaunchKey = "";
           return;
         }
         const curKey = String(poll.launch_id || poll.question || "active");
@@ -525,7 +529,18 @@
             playSound(poll.sound_url || "preset:chime");
           }
         }
-        const animStyle = isNewLaunch ? ' style="animation:animPop .36s cubic-bezier(.22,1,.36,1)"' : "";
+        slots.poll.style.opacity = "1";
+        if (isNewLaunch || !pollAutoHideTimer) {
+          clearTimeout(pollAutoHideTimer);
+          const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
+          pollAutoHideTimer = setTimeout(() => {
+            slots.poll.style.opacity = "0";
+            setTimeout(() => {
+              slots.poll.innerHTML = "";
+            }, 460);
+          }, autoSec * 1000);
+        }
+        const animStyle = isNewLaunch ? ' style="animation:animPop .42s cubic-bezier(.22,1,.36,1)"' : "";
         const st = ["bars","versus","pills","minimal"].includes(poll.style) ? poll.style : "bars";
         const total = poll.options.reduce((s, o) => s + Number(o.votes || 0), 0);
         if (st === "versus" && poll.options.length >= 2) {
