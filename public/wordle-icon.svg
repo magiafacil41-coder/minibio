@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#070a12"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="gGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="gYellow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#ca8a04"/>
+    </linearGradient>
+    <linearGradient id="gIndigo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="url(#ring)" stroke-width="3"/>
+  <!-- 2x2 Wordle tiles -->
+  <rect x="10" y="10" width="20" height="20" rx="5" fill="url(#gGreen)"/>
+  <text x="20" y="25.5" font-family="system-ui,Segoe UI,Arial,sans-serif" font-size="14" font-weight="900" fill="#ffffff" text-anchor="middle">W</text>
+
+  <rect x="34" y="10" width="20" height="20" rx="5" fill="url(#gYellow)"/>
+  <text x="44" y="25.5" font-family="system-ui,Segoe UI,Arial,sans-serif" font-size="14" font-weight="900" fill="#0f172a" text-anchor="middle">E</text>
+
+  <rect x="10" y="34" width="20" height="20" rx="5" fill="url(#gIndigo)"/>
+  <text x="20" y="49.5" font-family="system-ui,Segoe UI,Arial,sans-serif" font-size="14" font-weight="900" fill="#ffffff" text-anchor="middle">K</text>
+
+  <rect x="34" y="34" width="20" height="20" rx="5" fill="url(#gGreen)"/>
+  <text x="44" y="49.5" font-family="system-ui,Segoe UI,Arial,sans-serif" font-size="14" font-weight="900" fill="#ffffff" text-anchor="middle">S</text>
+
+  <circle cx="51" cy="13" r="2.8" fill="#22d3ee"/>
+</svg>
