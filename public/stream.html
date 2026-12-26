@@ -39,6 +39,44 @@
       </div>
     </section>
 
+    <!-- Voice + AI Quick Command Bar (Mobile & Stream Ready) -->
+    <section class="st-voice-bar" aria-label="Comando rápido por voz con IA">
+      <div class="st-voice-top">
+        <button id="vc-mic-btn" type="button" class="st-btn st-mic-btn">
+          <span id="vc-mic-icon">🎤</span>
+          <span id="vc-mic-label">Dictar a IA</span>
+        </button>
+
+        <form id="vc-form" class="st-voice-form">
+          <input
+            id="vc-input"
+            class="st-voice-input"
+            type="text"
+            maxlength="280"
+            autocomplete="off"
+            placeholder="Ej: Encuesta versus ¿sobrevivo o caigo? sí o no"
+          />
+          <button id="vc-send-btn" type="submit" class="st-btn st-btn-primary">⚡ Lanzar</button>
+        </form>
+
+        <div class="st-voice-quick">
+          <select id="vc-sound-quick" class="st-select st-voice-sound" aria-label="Sonido al mostrar encuesta" title="Sonido cuando aparece la encuesta en el stream">
+            <option value="preset:chime">🔔 Campanilla</option>
+            <option value="preset:pop">🫧 Pop</option>
+            <option value="preset:coin">🪙 Moneda</option>
+            <option value="preset:victory">🏆 Victoria</option>
+            <option value="preset:laser">⚡ Láser</option>
+            <option value="preset:horn">📯 Bocina</option>
+            <option value="preset:none">🔇 Silencio</option>
+            <option value="custom">🔗 MP3 propio</option>
+          </select>
+          <button id="vc-sound-preview-btn" type="button" class="st-btn st-btn-ghost st-btn-sm" title="Probar sonido de encuesta">🔊</button>
+          <button id="vc-hide-poll-btn" type="button" class="st-btn st-btn-danger st-btn-sm" hidden>👁️ Ocultar</button>
+        </div>
+      </div>
+      <div id="vc-status" class="st-voice-status">🎤 Toca <strong>Dictar a IA</strong> en tu móvil para crear encuestas, alertas o girar ruleta.</div>
+    </section>
+
     <!-- 2-Column Studio Workspace -->
     <div class="st-workspace">
       <!-- LEFT: Visual Screen + Layer Inspector -->
@@ -290,6 +328,29 @@
             <div class="st-field">
               <label>Opciones (una por línea — máx. 6)</label>
               <textarea id="lp-options" rows="4" placeholder="Minecraft&#10;Roblox"></textarea>
+            </div>
+
+            <div class="st-audio-box">
+              <div class="st-row" style="align-items:flex-end">
+                <div class="st-field">
+                  <label>🔊 Sonido al aparecer la encuesta en stream</label>
+                  <select id="lp-sound-mode" class="st-select">
+                    <option value="preset:chime">🔔 Campanilla</option>
+                    <option value="preset:pop">🫧 Burbuja Pop</option>
+                    <option value="preset:coin">🪙 Moneda Retro</option>
+                    <option value="preset:victory">🏆 Fanfarria Victoria</option>
+                    <option value="preset:laser">⚡ Láser Sci-Fi</option>
+                    <option value="preset:horn">📯 Bocina Hype</option>
+                    <option value="preset:none">🔇 Sin sonido</option>
+                    <option value="custom">🔗 Link MP3 o MyInstants</option>
+                  </select>
+                </div>
+                <button type="button" id="lp-sound-test-btn" class="st-btn st-btn-ghost st-btn-sm">🔊 Probar</button>
+              </div>
+              <div id="lp-sound-url-wrap" class="st-field" hidden>
+                <label>Link directo .mp3 o página de MyInstants</label>
+                <input id="lp-sound" placeholder="https://www.myinstants.com/es/instant/... o https://...mp3" />
+              </div>
             </div>
 
             <div class="st-btn-row">

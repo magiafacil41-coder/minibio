@@ -27,6 +27,8 @@
     active: false,
     question: "¿Qué jugamos hoy?",
     style: "bars",
+    sound_url: "preset:chime",
+    launch_id: 0,
     options: [
       { cmd: "!1", label: "Minecraft", votes: 0 },
       { cmd: "!2", label: "Roblox", votes: 0 },
@@ -1001,18 +1003,47 @@
   }
 
   // Live Chat Poll (separate form population from live vote refresh so typing is NEVER overwritten!)
+  function syncPollSoundUi(snd) {
+    const clean = snd || "preset:chime";
+    const modeSel = document.getElementById("lp-sound-mode");
+    const urlWrap = document.getElementById("lp-sound-url-wrap");
+    const urlInp = document.getElementById("lp-sound");
+    const quickSel = document.getElementById("vc-sound-quick");
+    if (PRESET_SOUNDS.has(clean)) {
+      modeSel.value = clean;
+      if (quickSel) quickSel.value = clean;
+      urlWrap.hidden = true;
+    } else {
+      modeSel.value = "custom";
+      if (quickSel) quickSel.value = "custom";
+      urlInp.value = clean;
+      urlWrap.hidden = false;
+    }
+  }
+
+  function getSelectedPollSound() {
+    const mode = document.getElementById("lp-sound-mode").value;
+    if (mode === "custom") {
+      return document.getElementById("lp-sound").value.trim() || "preset:chime";
+    }
+    return mode || "preset:chime";
+  }
+
   function populateLivePollForm() {
     document.getElementById("lp-question").value = livePoll.question || "";
     document.getElementById("lp-style").value = livePoll.style || "bars";
     document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
+    syncPollSoundUi(livePoll.sound_url || "preset:chime");
     renderLivePollVotesOnly();
   }
 
   function renderLivePollVotesOnly() {
     const pill = document.getElementById("lp-status-pill");
     const tog = document.getElementById("lp-toggle-btn");
+    const hideQuick = document.getElementById("vc-hide-poll-btn");
     pill.textContent = livePoll.active ? "🟢 En pantalla" : "⚪ Oculta";
     tog.textContent = livePoll.active ? "Ocultar de pantalla" : "Mostrar en pantalla";
+    if (hideQuick) hideQuick.hidden = !livePoll.active;
 
     const opts = livePoll.options || [];
     const total = opts.reduce((s, o) => s + Number(o.votes || 0), 0);
@@ -1061,10 +1092,14 @@
       label: lbl,
       votes: resetVotes ? 0 : prevMap.get(lbl.toLowerCase()) || 0,
     }));
+    const nextActive = typeof overrideActive === "boolean" ? overrideActive : livePoll.active;
+    const soundUrl = getSelectedPollSound();
     const payload = {
-      active: typeof overrideActive === "boolean" ? overrideActive : livePoll.active,
+      active: nextActive,
       question: document.getElementById("lp-question").value.trim() || "¿Qué jugamos hoy?",
       style: document.getElementById("lp-style").value,
+      sound_url: soundUrl,
+      bump_launch: Boolean(nextActive && !livePoll.active),
       options,
     };
     const d = await api("/api/stream/poll-config", "POST", payload);
@@ -1074,6 +1109,59 @@
       toast(resetVotes ? "Votos reiniciados" : livePoll.active ? "Encuesta activa en pantalla ✓" : "Encuesta guardada ✓");
     }
   }
+
+  document.getElementById("lp-sound-mode").addEventListener("change", () => {
+    const val = document.getElementById("lp-sound-mode").value;
+    document.getElementById("lp-sound-url-wrap").hidden = val !== "custom";
+    const quickSel = document.getElementById("vc-sound-quick");
+    if (quickSel) quickSel.value = val;
+  });
+
+  async function previewSelectedPollSound() {
+    const mode = document.getElementById("lp-sound-mode").value;
+    if (mode !== "custom") {
+      playSynthPreset(mode);
+      return;
+    }
+    const inp = document.getElementById("lp-sound");
+    const raw = inp.value.trim();
+    if (!raw) {
+      toast("Pega primero un link .mp3 o de MyInstants");
+      return;
+    }
+    const btn = document.getElementById("lp-sound-test-btn");
+    btn.textContent = "Resolviendo…";
+    try {
+      const d = await api("/api/stream/resolve-audio", "POST", { url: raw });
+      const finalUrl = d.ok && d.resolved ? d.resolved : raw;
+      if (finalUrl !== raw) {
+        inp.value = finalUrl;
+        toast("Audio MyInstants listo ✓");
+      }
+      playPreviewSound(finalUrl);
+    } finally {
+      btn.textContent = "🔊 Probar";
+    }
+  }
+
+  document.getElementById("lp-sound-test-btn").addEventListener("click", previewSelectedPollSound);
+  document.getElementById("vc-sound-preview-btn").addEventListener("click", previewSelectedPollSound);
+
+  document.getElementById("vc-sound-quick").addEventListener("change", () => {
+    const val = document.getElementById("vc-sound-quick").value;
+    document.getElementById("lp-sound-mode").value = val;
+    document.getElementById("lp-sound-url-wrap").hidden = val !== "custom";
+    if (val === "custom") {
+      const pollsTab = document.querySelector('[data-tab="polls"]');
+      if (pollsTab) pollsTab.click();
+      document.getElementById("lp-sound").focus();
+      toast("Pega tu link MP3 o MyInstants aquí");
+    } else {
+      playSynthPreset(val);
+    }
+  });
+
+  document.getElementById("vc-hide-poll-btn").addEventListener("click", () => saveLivePoll(false, false));
 
   document.getElementById("lp-save-btn").addEventListener("click", () => saveLivePoll(undefined, false));
   document.getElementById("lp-toggle-btn").addEventListener("click", () => saveLivePoll(!livePoll.active, false));
@@ -1253,6 +1341,154 @@
       toast(`💬 Voto !1 registrado (${d.matched || "Opción 1"})`);
     }
   });
+
+  // Voice + AI Command Controller (Android Chrome SpeechRecognition + Text Fallback)
+  (function initVoiceAiBar() {
+    const micBtn = document.getElementById("vc-mic-btn");
+    const micIcon = document.getElementById("vc-mic-icon");
+    const micLabel = document.getElementById("vc-mic-label");
+    const vcForm = document.getElementById("vc-form");
+    const vcInput = document.getElementById("vc-input");
+    const vcSendBtn = document.getElementById("vc-send-btn");
+    const vcStatus = document.getElementById("vc-status");
+    if (!micBtn || !vcForm) return;
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let listening = false;
+    let busy = false;
+    let latestTranscript = "";
+    let submittedFromSession = false;
+
+    function setVoiceStatus(msg, kind) {
+      vcStatus.textContent = msg;
+      vcStatus.className = `st-voice-status${kind === "err" ? " is-err" : kind === "ok" ? " is-ok" : ""}`;
+    }
+
+    function setListeningUi(on) {
+      listening = on;
+      micBtn.classList.toggle("is-listening", on);
+      micIcon.textContent = on ? "🔴" : "🎤";
+      micLabel.textContent = on ? "Escuchando…" : "Dictar a IA";
+    }
+
+    async function submitAiCommand(rawText) {
+      const text = String(rawText || "").trim();
+      if (!text || busy) return;
+      busy = true;
+      micBtn.classList.add("is-busy");
+      vcSendBtn.disabled = true;
+      setVoiceStatus(`🤖 Procesando: "${text}"…`, "");
+      try {
+        const d = await api("/api/stream/ai-command", "POST", {
+          text,
+          default_sound: getSelectedPollSound(),
+        });
+        if (!d.ok) {
+          setVoiceStatus(`⚠️ ${d.error || "No se pudo ejecutar la orden"}`, "err");
+          toast(d.error || "Orden no reconocida");
+          return;
+        }
+        if (d.state) {
+          renderFullState(d.state);
+        }
+        if (d.intent === "poll_start" && d.state?.live_poll) {
+          playPreviewSound(d.state.live_poll.sound_url || "preset:chime");
+        } else if (d.intent === "wheel_spin" && d.state) {
+          spinMiniWheel(d.state.wheel_prizes || [], d.state.wheel_last_prize);
+          playSynthPreset("preset:victory");
+        } else if (d.intent === "alert" && d.alert) {
+          showCanvasLivePreview("alerts", d.alert);
+          playPreviewSound(d.alert.sound_url || "preset:chime");
+        }
+        vcInput.value = "";
+        const summary = d.summary || "Orden aplicada en el stream ✓";
+        setVoiceStatus(`✓ ${summary}`, "ok");
+        toast(summary);
+      } catch {
+        setVoiceStatus("⚠️ Error de red al contactar con MiniBio.", "err");
+      } finally {
+        busy = false;
+        micBtn.classList.remove("is-busy");
+        vcSendBtn.disabled = false;
+      }
+    }
+
+    vcForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (listening && recognition) {
+        submittedFromSession = true;
+        const txt = vcInput.value.trim() || latestTranscript.trim();
+        try { recognition.stop(); } catch {}
+        setListeningUi(false);
+        submitAiCommand(txt);
+        return;
+      }
+      submitAiCommand(vcInput.value);
+    });
+
+    micBtn.addEventListener("click", () => {
+      getAudioCtx();
+      if (busy) return;
+      if (!SpeechRec) {
+        vcInput.focus();
+        setVoiceStatus("Usa el micrófono 🎤 del teclado de tu Android y pulsa ⚡ Lanzar.", "err");
+        return;
+      }
+      if (listening && recognition) {
+        try { recognition.stop(); } catch {}
+        return;
+      }
+
+      latestTranscript = "";
+      submittedFromSession = false;
+      vcInput.value = "";
+      recognition = new SpeechRec();
+      recognition.lang = "es-ES";
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setListeningUi(true);
+        setVoiceStatus("🎙️ Habla ahora… (ej: «Encuesta versus ¿gano o pierdo? sí o no»)", "");
+      };
+
+      recognition.onresult = (ev) => {
+        let full = "";
+        for (let i = 0; i < ev.results.length; i++) {
+          full += ev.results[i][0].transcript;
+        }
+        latestTranscript = full.trim();
+        vcInput.value = latestTranscript;
+      };
+
+      recognition.onerror = (ev) => {
+        setListeningUi(false);
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          setVoiceStatus("⚠️ Permiso de micrófono bloqueado en Chrome. Actívalo en el candado de la URL o usa el 🎤 del teclado.", "err");
+        } else if (ev.error === "no-speech") {
+          setVoiceStatus("No se detectó voz. Toca 🎤 Dictar a IA e inténtalo de nuevo.", "err");
+        } else if (ev.error !== "aborted") {
+          setVoiceStatus(`⚠️ Micrófono: ${ev.error}`, "err");
+        }
+      };
+
+      recognition.onend = () => {
+        setListeningUi(false);
+        if (!submittedFromSession && latestTranscript) {
+          submittedFromSession = true;
+          submitAiCommand(latestTranscript);
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch {
+        setListeningUi(false);
+      }
+    });
+  })();
 
   // Initial Boot + Non-intrusive 5s Heartbeat
   api("/api/stream/state")

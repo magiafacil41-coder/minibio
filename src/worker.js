@@ -1,5 +1,5 @@
 const RAW_BASE = "https://raw.githubusercontent.com/magiafacil41-coder/minibio/main/public";
-const OVERLAY_VERSION = 12;
+const OVERLAY_VERSION = 13;
 
 const ASSET_ROUTES = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -53,6 +53,13 @@ const BASE_LAYOUT_ELEMENTS = {
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: JSON_HEADERS });
 const cleanStr = (v, m = 120) => (typeof v === "string" ? v.trim().slice(0, m) : "");
+
+function securePickRandom(arr) {
+  if (!Array.isArray(arr) || !arr.length) return "";
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return arr[buf[0] % arr.length];
+}
 
 const safeMediaUrl = (v) => {
   const s = cleanStr(v, 500);
@@ -319,6 +326,8 @@ async function getStreamStateRow(env, preloadedActions) {
     active: false,
     question: "¿Qué jugamos hoy?",
     style: "bars",
+    sound_url: "preset:chime",
+    launch_id: 0,
     options: [
       { cmd: "!1", label: "Minecraft", votes: 0 },
       { cmd: "!2", label: "Roblox", votes: 0 },
@@ -333,6 +342,8 @@ async function getStreamStateRow(env, preloadedActions) {
         active: Boolean(parsedPoll.active),
         question: cleanStr(parsedPoll.question || "¿Qué jugamos hoy?", 80),
         style: ALLOWED_POLL_STYLES.has(parsedPoll.style) ? parsedPoll.style : "bars",
+        sound_url: safeMediaUrl(parsedPoll.sound_url) || "preset:chime",
+        launch_id: Math.max(0, Math.round(Number(parsedPoll.launch_id || 0))),
         options: parsedPoll.options.slice(0, 6).map((o, i) => ({
           cmd: cleanStr(o.cmd || `!${i + 1}`, 16),
           label: cleanStr(o.label || `Opción ${i + 1}`, 40),
@@ -490,20 +501,39 @@ async function handleStreamApi(path, req, env) {
   if (path === "/api/stream/poll-config" && req.method === "POST") {
     const p = await readSafeJson(req, 4096); if (p.error) return json({ ok: false, error: p.error }, p.status);
     const d = p.data || {};
+    const curState = await getStreamStateRow(env);
+    const prevPoll = curState.live_poll || {};
     const rawOpts = Array.isArray(d.options) ? d.options.slice(0, 6) : [];
     const options = rawOpts.map((o, i) => ({
       cmd: cleanStr(o.cmd || `!${i + 1}`, 16) || `!${i + 1}`,
       label: cleanStr(o.label || `Opción ${i + 1}`, 40),
       votes: Math.max(0, Math.round(Number(o.votes || 0))),
     })).filter((o) => o.label);
+    const nextActive = Boolean(d.active);
+    const nextQuestion = cleanStr(d.question || "¿Qué jugamos hoy?", 80);
+    const resolvedSound = (await resolveSoundUrl(d.sound_url || prevPoll.sound_url || "preset:chime")) || "preset:chime";
+    let launchId = 0;
+    if (nextActive) {
+      if (!prevPoll.active || d.bump_launch || nextQuestion !== prevPoll.question || !prevPoll.launch_id) {
+        launchId = Date.now();
+      } else {
+        launchId = Number(prevPoll.launch_id);
+      }
+    }
     const poll = {
-      active: Boolean(d.active),
-      question: cleanStr(d.question || "¿Qué jugamos hoy?", 80),
+      active: nextActive,
+      question: nextQuestion,
       style: ALLOWED_POLL_STYLES.has(d.style) ? d.style : "bars",
+      sound_url: resolvedSound,
+      launch_id: launchId,
       options: options.length ? options : [{ cmd: "!1", label: "Opción 1", votes: 0 }, { cmd: "!2", label: "Opción 2", votes: 0 }],
     };
     await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(poll)).run();
     return json({ ok: true, state: await getStreamStateRow(env) });
+  }
+
+  if (path === "/api/stream/ai-command" && req.method === "POST") {
+    return await handleVoiceAiCommand(req, env);
   }
 
   if (path === "/api/stream/chat" && req.method === "POST") {
@@ -580,7 +610,7 @@ async function handleStreamApi(path, req, env) {
       ? p.data.prizes.map((x) => cleanStr(x, 40)).filter(Boolean).slice(0, 12)
       : cur.wheel_prizes;
     if (p.data?.action === "spin" && prizes.length) {
-      const w = prizes[Math.floor(Math.random() * prizes.length)];
+      const w = securePickRandom(prizes);
       await env.DB.prepare("UPDATE stream_state SET wheel_prizes_json = ?, wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(prizes), w).run();
     } else {
       await env.DB.prepare("UPDATE stream_state SET wheel_prizes_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'").bind(JSON.stringify(prizes)).run();
@@ -878,9 +908,281 @@ async function handleQaApi(path, req, env) {
 async function serveAsset(path) {
   const entry = ASSET_ROUTES[path];
   if (!entry) return new Response("Not found", { status: 404 });
-  const up = await fetch(`${RAW_BASE}/${entry.file}?v=15`, { cf: { cacheTtl: 15, cacheEverything: true } });
+  const up = await fetch(`${RAW_BASE}/${entry.file}?v=17`, { cf: { cacheTtl: 10, cacheEverything: true } });
   if (!up.ok) return new Response("Asset unavailable", { status: 502 });
   return new Response(up.body, { headers: { "content-type": entry.type, "cache-control": "no-store" } });
+}
+
+function detectSoundKeyword(text) {
+  const t = text.toLowerCase();
+  if (/\b(sin sonido|silencio|mudo|mute)\b/.test(t)) return "preset:none";
+  if (/\b(bocina|horn|corneta)\b/.test(t)) return "preset:horn";
+  if (/\b(victoria|fanfarria|ganador|triunfo)\b/.test(t)) return "preset:victory";
+  if (/\b(l[aá]ser|sci-?fi)\b/.test(t)) return "preset:laser";
+  if (/\b(moneda|coin|retro)\b/.test(t)) return "preset:coin";
+  if (/\b(pop|burbuja)\b/.test(t)) return "preset:pop";
+  if (/\b(campanilla|campana|chime|timbre)\b/.test(t)) return "preset:chime";
+  return "";
+}
+
+function fallbackParseVoiceCommand(rawText, actions) {
+  const t = rawText.trim();
+  const low = t.toLowerCase();
+  const explicitSound = detectSoundKeyword(low);
+
+  if (/\b(oculta|ocultar|cierra|cerrar|quita|quitar|apaga|det[eé]n)\b.*\b(encuesta|votaci[oó]n|poll)\b/.test(low)) {
+    return { intent: "poll_stop" };
+  }
+  if (/\b(gira|girar|lanza|rueda)\b.*\b(ruleta)\b/.test(low) || low === "ruleta") {
+    return { intent: "wheel_spin" };
+  }
+  if (/\b(reinicia|resetea)\b.*\b(contador)\b/.test(low)) {
+    return { intent: "counter_set", value: 0 };
+  }
+  const ctrMatch = low.match(/\b(suma|sube|agrega|resta|baja)\s+(\d+|uno|una)\b.*\bcontador\b/);
+  if (ctrMatch) {
+    const n = ctrMatch[2] === "uno" || ctrMatch[2] === "una" ? 1 : Number(ctrMatch[2] || 1);
+    const sign = /resta|baja/.test(ctrMatch[1]) ? -1 : 1;
+    return { intent: "counter_delta", delta: sign * n };
+  }
+  for (const act of actions || []) {
+    if (act.name && low.includes(act.name.toLowerCase()) && /\b(acci[oó]n|dispara|lanza|activa)\b/.test(low)) {
+      return { intent: "action_trigger", action_id: act.id };
+    }
+  }
+  if (/\b(alerta|aviso)\b/.test(low)) {
+    const body = t.replace(/^.*?\b(alerta|aviso)\b\s*[:,-]?\s*/i, "").trim() || "¡Atención chat!";
+    return { intent: "alert", title: "⚡ Aviso en vivo", message: body.slice(0, 90), sound: explicitSound || "keep" };
+  }
+  if (/\b(encuesta|votaci[oó]n|poll|pregunta)\b/.test(low) || t.includes("?")) {
+    const style = /\bversus|1v1|uno contra uno\b/.test(low) ? "versus" : /\bp[ií]ldoras\b/.test(low) ? "pills" : "bars";
+    let cleaned = t.replace(/^.*?\b(crea|crear|haz|hacer|lanza|lanzar|pon|poner|nueva)?\s*(una\s+)?(encuesta|votaci[oó]n|poll)\s*(estilo\s+)?(versus|barras|p[ií]ldoras|minimal)?\s*(con\s+sonido\s+de\s+\w+|sin\s+sonido)?\s*[:,-]?\s*/i, "").trim();
+    cleaned = cleaned.replace(/\b(con\s+sonido\s+(de\s+)?\w+|sin\s+sonido)\s*$/i, "").trim();
+    let question = cleaned;
+    let options = ["Sí", "No"];
+    if (cleaned.includes("?")) {
+      const qIdx = cleaned.indexOf("?");
+      question = cleaned.slice(0, qIdx + 1).trim();
+      if (!question.startsWith("¿")) question = `¿${question}`;
+      const tail = cleaned.slice(qIdx + 1).replace(/^[\s,.:;-]+/, "").trim();
+      if (tail) {
+        const splitOpts = tail
+          .replace(/\b(opci[oó]n\s*\d+|uno|dos|tres|cuatro|\d+)\s*[:.)-]?\s*/gi, "|")
+          .split(/\s*(?:\||,|\/|\bo\b)\s*/i)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        if (splitOpts.length >= 2) options = splitOpts.slice(0, 6);
+      } else if (/\bo\b/i.test(question)) {
+        const inner = question.replace(/[¿?]/g, "").split(/\bo\b/i).map((s) => s.trim()).filter(Boolean);
+        if (inner.length === 2 && inner[1].split(" ").length <= 4) {
+          options = [inner[0].split(" ").slice(-2).join(" "), inner[1]];
+        }
+      }
+    } else if (cleaned) {
+      question = cleaned.startsWith("¿") ? cleaned : `¿${cleaned}?`;
+    } else {
+      question = "¿Sí o No?";
+    }
+    return { intent: "poll_start", question, options, style, sound: explicitSound || "keep" };
+  }
+  return { intent: "unknown" };
+}
+
+async function parseVoiceWithWorkersAi(text, env, actions) {
+  if (!env.AI || typeof env.AI.run !== "function") return null;
+  const actionNames = (actions || []).map((a) => `${a.id}:${a.name}`).slice(0, 20).join(", ");
+  const systemPrompt = [
+    "Eres el intérprete de comandos de voz en vivo de un streamer de Roblox en TikTok.",
+    "Convierte la frase del streamer en UN SOLO objeto JSON válido sin markdown ni explicaciones.",
+    "Esquema permitido:",
+    '{"intent":"poll_start"|"poll_stop"|"alert"|"wheel_spin"|"counter_delta"|"counter_set"|"goal_update"|"action_trigger"|"unknown",',
+    '"question":"pregunta corta con ¿? (máx 70 chars)",',
+    '"options":["Opción 1","Opción 2"],',
+    '"style":"bars"|"versus"|"pills"|"minimal",',
+    '"sound":"keep"|"preset:chime"|"preset:pop"|"preset:coin"|"preset:victory"|"preset:laser"|"preset:horn"|"preset:none",',
+    '"title":"título corto (máx 45 chars)",',
+    '"message":"mensaje corto (máx 90 chars)",',
+    '"delta":1,"value":0,"target":100,"action_id":""}',
+    "Reglas:",
+    "- Si pide encuesta/votación o hace una pregunta para el chat: intent='poll_start'. Si no da opciones explícitas, deduce 2 opciones cortas coherentes (ej. ['Sí','No'] o ['Sobrevivo','Muero']). Si son 2 opciones enfrentadas o menciona versus, usa style='versus', si no 'bars'.",
+    "- Si menciona un sonido específico (bocina->preset:horn, victoria->preset:victory, moneda->preset:coin, láser->preset:laser, pop->preset:pop, campana->preset:chime, sin sonido/silencio->preset:none), ponlo en 'sound'; si NO menciona sonido, pon 'sound':'keep'.",
+    "- Si pide cerrar/ocultar/quitar la encuesta: intent='poll_stop'.",
+    "- Si pide girar la ruleta: intent='wheel_spin'.",
+    "- Si pide mostrar una alerta o aviso en pantalla: intent='alert' con texto ultra corto y directo.",
+    `- Acciones guardadas disponibles (id:nombre): [${actionNames || "ninguna"}]. Si pide disparar una de ellas, usa intent='action_trigger' y su action_id.`,
+    "- Si la frase es ruido sin sentido, usa intent='unknown'. Responde SOLO JSON puro."
+  ].join("\n");
+
+  const models = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/qwen/qwen2.5-coder-32b-instruct"];
+  for (const model of models) {
+    try {
+      const out = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: text },
+        ],
+        temperature: 0.1,
+        max_tokens: 260,
+      });
+      const raw = typeof out === "string" ? out : (out?.response ? String(out.response) : JSON.stringify(out?.response || ""));
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        const parsed = JSON.parse(match[0]);
+        if (parsed && typeof parsed.intent === "string") return parsed;
+      }
+    } catch (err) {
+      console.error(JSON.stringify({ msg: "workers_ai_fallback", model, error: String(err) }));
+    }
+  }
+  return null;
+}
+
+async function handleVoiceAiCommand(req, env) {
+  const p = await readSafeJson(req, 4096);
+  if (p.error) return json({ ok: false, error: p.error }, p.status);
+  const text = cleanStr(p.data?.text || "", 300);
+  if (!text) return json({ ok: false, error: "Dicta una orden primero" }, 400);
+
+  const actions = await getStreamActions(env);
+  const curState = await getStreamStateRow(env, actions);
+  const defaultSoundRaw = p.data?.default_sound || curState.live_poll?.sound_url || "preset:chime";
+  const resolvedDefaultSound = (await resolveSoundUrl(defaultSoundRaw)) || "preset:chime";
+
+  const aiPlan = (await parseVoiceWithWorkersAi(text, env, actions)) || fallbackParseVoiceCommand(text, actions);
+  const intent = aiPlan.intent === "unknown" ? fallbackParseVoiceCommand(text, actions).intent : aiPlan.intent;
+  const plan = aiPlan.intent === "unknown" && intent !== "unknown" ? fallbackParseVoiceCommand(text, actions) : aiPlan;
+
+  const pickSound = () => {
+    if (plan.sound && plan.sound !== "keep" && ALLOWED_PRESET_SOUNDS.has(plan.sound)) return plan.sound;
+    const kw = detectSoundKeyword(text);
+    if (kw && ALLOWED_PRESET_SOUNDS.has(kw)) return kw;
+    return resolvedDefaultSound;
+  };
+
+  if (plan.intent === "poll_start") {
+    const rawOpts = Array.isArray(plan.options) ? plan.options.map((x) => cleanStr(String(x || ""), 36)).filter(Boolean).slice(0, 6) : [];
+    const labels = rawOpts.length >= 2 ? rawOpts : ["Sí", "No"];
+    const options = labels.map((lbl, i) => ({
+      cmd: `!${i + 1}`,
+      label: lbl.charAt(0).toUpperCase() + lbl.slice(1),
+      votes: 0,
+    }));
+    let q = cleanStr(plan.question || "¿Qué opinan?", 80);
+    if (q && !q.endsWith("?")) q = `${q}?`;
+    if (q && !q.startsWith("¿")) q = `¿${q}`;
+    const style = ALLOWED_POLL_STYLES.has(plan.style) ? plan.style : (options.length === 2 ? "versus" : "bars");
+    const soundUrl = pickSound();
+    const poll = {
+      active: true,
+      question: q,
+      style,
+      sound_url: soundUrl,
+      launch_id: Date.now(),
+      options,
+    };
+    await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+      .bind(JSON.stringify(poll))
+      .run();
+    return json({
+      ok: true,
+      intent: "poll_start",
+      summary: `📊 Encuesta en vivo: ${q} (${options.map((o) => o.label).join(" vs ")})`,
+      state: await getStreamStateRow(env, actions),
+    });
+  }
+
+  if (plan.intent === "poll_stop") {
+    const poll = { ...(curState.live_poll || {}), active: false, launch_id: 0 };
+    await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+      .bind(JSON.stringify(poll))
+      .run();
+    return json({
+      ok: true,
+      intent: "poll_stop",
+      summary: "👁️ Encuesta ocultada del stream",
+      state: await getStreamStateRow(env, actions),
+    });
+  }
+
+  if (plan.intent === "wheel_spin") {
+    const prizes = curState.wheel_prizes?.length ? curState.wheel_prizes : ["Saludo", "VIP", "Reto"];
+    const winner = securePickRandom(prizes);
+    await env.DB.prepare("UPDATE stream_state SET wheel_spin_id = wheel_spin_id + 1, wheel_last_prize = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+      .bind(winner)
+      .run();
+    return json({
+      ok: true,
+      intent: "wheel_spin",
+      summary: `🎡 Ruleta girando → ${winner}`,
+      state: await getStreamStateRow(env, actions),
+    });
+  }
+
+  if (plan.intent === "alert") {
+    const title = cleanStr(plan.title || "⚡ Aviso en vivo", 50);
+    const message = cleanStr(plan.message || "", 100);
+    const soundUrl = pickSound();
+    const payload = { title, message, anim: "pop", style: "neon", duration: 6, sound_url: soundUrl, screen: "Screen 1" };
+    await env.DB.prepare("INSERT INTO stream_alerts (type, title, message, shown, payload_json) VALUES ('manual', ?, ?, 0, ?)")
+      .bind(title, message, JSON.stringify(payload))
+      .run();
+    return json({
+      ok: true,
+      intent: "alert",
+      alert: payload,
+      summary: `📢 Alerta enviada: ${title}`,
+      state: curState,
+    });
+  }
+
+  if (plan.intent === "counter_delta" || plan.intent === "counter_set") {
+    const nextVal = plan.intent === "counter_set"
+      ? Math.round(Number(plan.value || 0))
+      : Number(curState.counter_value || 0) + Math.round(Number(plan.delta || 1));
+    await env.DB.prepare("UPDATE stream_state SET counter_value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+      .bind(nextVal)
+      .run();
+    return json({
+      ok: true,
+      intent: "counter",
+      summary: `🔢 ${curState.counter_title}: ${nextVal}`,
+      state: await getStreamStateRow(env, actions),
+    });
+  }
+
+  if (plan.intent === "goal_update") {
+    const nextCur = typeof plan.value === "number" ? Math.max(0, Math.round(plan.value)) : Math.max(0, Number(curState.goal_current || 0) + Math.round(Number(plan.delta || 0)));
+    const nextTarget = typeof plan.target === "number" && plan.target > 0 ? Math.round(plan.target) : curState.goal_target;
+    await env.DB.prepare("UPDATE stream_state SET goal_current = ?, goal_target = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
+      .bind(nextCur, nextTarget)
+      .run();
+    return json({
+      ok: true,
+      intent: "goal",
+      summary: `🎯 Meta: ${nextCur}/${nextTarget}`,
+      state: await getStreamStateRow(env, actions),
+    });
+  }
+
+  if (plan.intent === "action_trigger") {
+    const wanted = cleanStr(plan.action_id || "", 64).toLowerCase();
+    const act = actions.find((a) => a.id.toLowerCase() === wanted || a.name.toLowerCase() === wanted) ||
+      actions.find((a) => text.toLowerCase().includes(a.name.toLowerCase()));
+    if (act) {
+      await executeAction({ ...act, enabled: 1 }, env, { user: "Koorzha", gift: act.name });
+      return json({
+        ok: true,
+        intent: "action_trigger",
+        summary: `⚡ Acción disparada: ${act.name}`,
+        state: await getStreamStateRow(env, actions),
+      });
+    }
+  }
+
+  return json({
+    ok: false,
+    error: "No entendí esa orden. Di por ejemplo: «Encuesta ¿sobrevivo o caigo? sí o no»",
+  }, 422);
 }
 
 export default {

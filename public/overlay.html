@@ -219,6 +219,7 @@
 
       let knownVersion = 0;
       let lastSpinId = -1;
+      let lastPollLaunchKey = null;
       let wheelAngle = 0;
       let wheelHideTimer = null;
       let lastLayout = { elements: {} };
@@ -508,22 +509,37 @@
       function renderLivePoll(poll) {
         if (!poll || !poll.active || !Array.isArray(poll.options) || !poll.options.length) {
           slots.poll.innerHTML = "";
+          if (lastPollLaunchKey === null) lastPollLaunchKey = "";
+          else lastPollLaunchKey = "";
           return;
         }
+        const curKey = String(poll.launch_id || poll.question || "active");
+        let isNewLaunch = false;
+        if (lastPollLaunchKey === null) {
+          lastPollLaunchKey = curKey;
+        } else if (curKey !== lastPollLaunchKey) {
+          lastPollLaunchKey = curKey;
+          isNewLaunch = true;
+          const pollCfg = lastLayout?.elements?.poll || DEFAULT_EL.poll;
+          if (pollCfg.visible !== false) {
+            playSound(poll.sound_url || "preset:chime");
+          }
+        }
+        const animStyle = isNewLaunch ? ' style="animation:animPop .36s cubic-bezier(.22,1,.36,1)"' : "";
         const st = ["bars","versus","pills","minimal"].includes(poll.style) ? poll.style : "bars";
         const total = poll.options.reduce((s, o) => s + Number(o.votes || 0), 0);
         if (st === "versus" && poll.options.length >= 2) {
           const a = poll.options[0], b = poll.options[1];
           const pA = total > 0 ? Math.round((Number(a.votes || 0) / total) * 100) : 50;
           const pB = 100 - pA;
-          slots.poll.innerHTML = `<div class="ov-poll pstyle-versus"><div class="ov-poll-q">${esc(poll.question)}</div><div class="ov-poll-vs"><div class="vs-a" style="width:${pA}%">${pA}%</div><div class="vs-b" style="width:${pB}%">${pB}%</div></div><div class="ov-poll-opt" style="background:transparent;padding:0"><span><span class="ov-poll-cmd">${esc(a.cmd)}</span>${esc(a.label)}</span><span>${esc(b.label)} <span class="ov-poll-cmd">${esc(b.cmd)}</span></span></div></div>`;
+          slots.poll.innerHTML = `<div class="ov-poll pstyle-versus"${animStyle}><div class="ov-poll-q">${esc(poll.question)}</div><div class="ov-poll-vs"><div class="vs-a" style="width:${pA}%">${pA}%</div><div class="vs-b" style="width:${pB}%">${pB}%</div></div><div class="ov-poll-opt" style="background:transparent;padding:0"><span><span class="ov-poll-cmd">${esc(a.cmd)}</span>${esc(a.label)}</span><span>${esc(b.label)} <span class="ov-poll-cmd">${esc(b.cmd)}</span></span></div></div>`;
           return;
         }
         const rows = poll.options.map((o) => {
           const pct = total > 0 ? Math.round((Number(o.votes || 0) / total) * 100) : 0;
           return `<div class="ov-poll-opt"><div class="ov-poll-fill" style="width:${pct}%"></div><span><span class="ov-poll-cmd">${esc(o.cmd)}</span>${esc(o.label)}</span><span>${pct}% (${Number(o.votes || 0)})</span></div>`;
         }).join("");
-        slots.poll.innerHTML = `<div class="ov-poll pstyle-${st}"><div class="ov-poll-q">${esc(poll.question)}</div>${rows}</div>`;
+        slots.poll.innerHTML = `<div class="ov-poll pstyle-${st}"${animStyle}><div class="ov-poll-q">${esc(poll.question)}</div>${rows}</div>`;
       }
 
       async function poll() {
