@@ -649,20 +649,33 @@ async function handleStreamApi(path, req, env) {
         const uRow = await env.DB.prepare("SELECT authorized FROM stream_chat_users WHERE username = ?").bind(rawUser).first();
         if (uRow && Number(uRow.authorized) === 1) {
           const cmdBody = rawText.replace(/^!(encuesta|poll)\s+/i, "").trim();
-          const parts = cmdBody.split("|").map((s) => s.trim()).filter(Boolean);
-          if (parts.length >= 1) {
-            let q = cleanStr(parts[0], 80);
+          if (cmdBody) {
+            const curState = await getStreamStateRow(env);
+            let q = "";
+            let optLabels = [];
+            let style = "bars";
+            if (cmdBody.includes("|")) {
+              const parts = cmdBody.split("|").map((s) => s.trim()).filter(Boolean);
+              q = cleanStr(parts[0] || "¿Qué opinan?", 80);
+              optLabels = parts.length >= 2 ? parts.slice(1, 7) : ["Sí", "No"];
+              style = optLabels.length === 2 ? "versus" : "bars";
+            } else {
+              const actions = await getStreamActions(env);
+              const aiPlan = (await parseVoiceWithWorkersAi(`encuesta: ${cmdBody}`, env, actions)) || fallbackParseVoiceCommand(`encuesta: ${cmdBody}`, actions);
+              q = cleanStr(aiPlan.question || cmdBody, 80);
+              const rawOpts = Array.isArray(aiPlan.options) ? aiPlan.options.map((x) => cleanStr(String(x || ""), 36)).filter(Boolean).slice(0, 6) : [];
+              optLabels = rawOpts.length >= 2 ? rawOpts : ["Sí", "No"];
+              style = ALLOWED_POLL_STYLES.has(aiPlan.style) ? aiPlan.style : (optLabels.length === 2 ? "versus" : "bars");
+            }
             if (q && !q.endsWith("?")) q = `${q}?`;
             if (q && !q.startsWith("¿")) q = `¿${q}`;
-            const optLabels = parts.length >= 2 ? parts.slice(1, 7) : ["Sí", "No"];
-            const curState = await getStreamStateRow(env);
             const pollObj = {
               active: true,
               question: q,
-              style: optLabels.length === 2 ? "versus" : "bars",
+              style,
               sound_url: curState.live_poll?.sound_url || "preset:chime",
               launch_id: Date.now(),
-              options: optLabels.map((lbl, i) => ({ cmd: `!${i + 1}`, label: cleanStr(lbl, 40), votes: 0 })),
+              options: optLabels.map((lbl, i) => ({ cmd: `!${i + 1}`, label: cleanStr(lbl.charAt(0).toUpperCase() + lbl.slice(1), 40), votes: 0 })),
             };
             await env.DB.prepare("UPDATE stream_state SET live_poll_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = 'main'")
               .bind(JSON.stringify(pollObj))
@@ -1147,25 +1160,31 @@ async function parseVoiceWithWorkersAi(text, env, actions) {
   if (!env.AI || typeof env.AI.run !== "function") return null;
   const actionNames = (actions || []).map((a) => `${a.id}:${a.name}`).slice(0, 20).join(", ");
   const systemPrompt = [
-    "Eres el intérprete de comandos de voz en vivo de un streamer de Roblox en TikTok.",
-    "Convierte la frase del streamer en UN SOLO objeto JSON válido sin markdown ni explicaciones.",
+    "Eres el intérprete inteligente de un streamer de Roblox en TikTok. El usuario te hablará de forma CASUAL, coloquial o desordenada (por voz o por chat).",
+    "Tu trabajo es entender su intención real, limpiar muletillas ('oye', 'hazme', 'ponle', 'estoy probando', 'por favor') y devolver UN SOLO JSON válido sin markdown ni explicaciones.",
     "Esquema permitido:",
     '{"intent":"poll_start"|"poll_stop"|"alert"|"wheel_spin"|"counter_delta"|"counter_set"|"goal_update"|"action_trigger"|"unknown",',
-    '"question":"pregunta corta con ¿? (máx 70 chars)",',
+    '"question":"pregunta corta y limpia con ¿? (máx 65 chars)",',
     '"options":["Opción 1","Opción 2"],',
     '"style":"bars"|"versus"|"pills"|"minimal",',
     '"sound":"keep"|"preset:chime"|"preset:pop"|"preset:coin"|"preset:victory"|"preset:laser"|"preset:horn"|"preset:none",',
     '"title":"título corto (máx 45 chars)",',
     '"message":"mensaje corto (máx 90 chars)",',
     '"delta":1,"value":0,"target":100,"action_id":""}',
-    "Reglas:",
-    "- Si pide encuesta/votación o hace una pregunta para el chat: intent='poll_start'. Si no da opciones explícitas, deduce 2 opciones cortas coherentes (ej. ['Sí','No'] o ['Sobrevivo','Muero']). Si son 2 opciones enfrentadas o menciona versus, usa style='versus', si no 'bars'.",
-    "- Si menciona un sonido específico (bocina->preset:horn, victoria->preset:victory, moneda->preset:coin, láser->preset:laser, pop->preset:pop, campana->preset:chime, sin sonido/silencio->preset:none), ponlo en 'sound'; si NO menciona sonido, pon 'sound':'keep'.",
-    "- Si pide cerrar/ocultar/quitar la encuesta: intent='poll_stop'.",
-    "- Si pide girar la ruleta: intent='wheel_spin'.",
-    "- Si pide mostrar una alerta o aviso en pantalla: intent='alert' con texto ultra corto y directo.",
-    `- Acciones guardadas disponibles (id:nombre): [${actionNames || "ninguna"}]. Si pide disparar una de ellas, usa intent='action_trigger' y su action_id.`,
-    "- Si la frase es ruido sin sentido, usa intent='unknown'. Responde SOLO JSON puro."
+    "Ejemplos de lenguaje casual -> JSON:",
+    '- "oye pon a votar al chat si como pizza o hamburguesa" -> {"intent":"poll_start","question":"¿Qué ceno hoy?","options":["Pizza","Hamburguesa"],"style":"versus","sound":"keep"}',
+    '- "encuesta de si me tiro del puente o no" -> {"intent":"poll_start","question":"¿Me tiro del puente?","options":["Me tiro","No me tiro"],"style":"versus","sound":"keep"}',
+    '- "pregúntales qué jugamos roblox minecraft o fortnite" -> {"intent":"poll_start","question":"¿Qué jugamos?","options":["Roblox","Minecraft","Fortnite"],"style":"bars","sound":"keep"}',
+    '- "crea una encuesta de dos cosas estoy probando" -> {"intent":"poll_start","question":"¿Qué prefieren?","options":["Opción A","Opción B"],"style":"versus","sound":"keep"}',
+    '- "quita esa encuesta ya" -> {"intent":"poll_stop"}',
+    '- "avísales en pantalla que ya casi empezamos con sonido de bocina" -> {"intent":"alert","title":"⚡ ¡Atención!","message":"Ya casi empezamos","sound":"preset:horn"}',
+    '- "dale vuelta a la ruleta" -> {"intent":"wheel_spin"}',
+    "Reglas clave:",
+    "- Nunca copies frases de relleno como 'estoy probando' o 'hazme una encuesta' dentro de 'question' ni de 'options'. Redacta una pregunta natural y opciones de 1 a 3 palabras.",
+    "- Si hay 2 opciones usa style='versus'; si hay 3 o más usa 'bars'.",
+    "- Si menciona sonido (bocina->preset:horn, victoria->preset:victory, moneda->preset:coin, láser->preset:laser, pop->preset:pop, campana->preset:chime, silencio/sin sonido->preset:none), ponlo en 'sound'; si no, 'keep'.",
+    `- Acciones guardadas (id:nombre): [${actionNames || "ninguna"}].`,
+    "- Responde SOLO JSON puro."
   ].join("\n");
 
   const models = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/qwen/qwen2.5-coder-32b-instruct"];
