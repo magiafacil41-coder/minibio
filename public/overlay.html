@@ -171,9 +171,30 @@
     .ov-poll.pstyle-pills { background: transparent; border: none; box-shadow: none; padding: 0; }
     .ov-poll.pstyle-pills .ov-poll-opt { border-radius: 999px; background: rgba(10,11,20,0.88); border: 1.5px solid rgba(255,255,255,0.28); }
     .ov-poll.pstyle-minimal { background: rgba(0,0,0,0.58); border: none; border-radius: 10px; }
-    .ov-poll-timer-track { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 0.25rem; }
-    .ov-poll-timer-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899); transform-origin: left center; }
-    @keyframes pollTimerDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+    .ov-poll-timer-row {
+      display: flex; align-items: center; gap: 0.5rem; margin-top: 0.3rem;
+      padding: 0.28rem 0.55rem; border-radius: 999px;
+      background: rgba(10, 11, 20, 0.86); border: 1px solid rgba(255,255,255,0.2);
+    }
+    .ov-poll-timer-track {
+      flex: 1; height: 8px; border-radius: 999px;
+      background: rgba(255,255,255,0.14); overflow: hidden;
+    }
+    .ov-poll-timer-fill {
+      height: 100%; width: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899);
+      box-shadow: 0 0 10px rgba(139,92,246,0.65);
+      transform-origin: left center;
+      transition: transform 0.12s linear, background 0.3s ease;
+    }
+    .ov-poll-timer-fill.urgent {
+      background: linear-gradient(90deg, #ef4444, #f59e0b);
+      box-shadow: 0 0 12px rgba(239,68,68,0.8);
+    }
+    .ov-poll-timer-sec {
+      font-size: 0.74rem; font-weight: 900; color: #e2e8f0;
+      min-width: 2.3rem; text-align: right; font-variant-numeric: tabular-nums;
+    }
     @keyframes pollExitOut {
       0% { opacity: 1; transform: scale(1) translateY(0); }
       100% { opacity: 0; transform: scale(0.88) translateY(-12px); }
@@ -261,6 +282,9 @@
       let pollWinnerHideTimer = null;
       let pollLatestData = null;
       let pollWinnerShowingForKey = "";
+      let pollStartMs = 0;
+      let pollDurationSec = 60;
+      let pollTickInterval = null;
       let wheelAngle = 0;
       let wheelHideTimer = null;
       let lastLayout = { elements: {} };
@@ -600,14 +624,29 @@
         }, curCard ? 430 : 0);
       }
 
+      function syncPollTimerBarDom() {
+        const fill = slots.poll.querySelector(".ov-poll-timer-fill");
+        const secEl = slots.poll.querySelector(".ov-poll-timer-sec");
+        if (!fill || !pollStartMs || !pollDurationSec) return;
+        const elapsed = Math.max(0, (Date.now() - pollStartMs) / 1000);
+        const rem = Math.max(0, pollDurationSec - elapsed);
+        const ratio = Math.max(0, Math.min(1, rem / pollDurationSec));
+        fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        fill.classList.toggle("urgent", rem <= 10);
+        if (secEl) secEl.textContent = `${Math.ceil(rem)}s`;
+      }
+
       function renderLivePoll(poll) {
         pollLatestData = poll || null;
         if (!poll || !poll.active || !Array.isArray(poll.options) || !poll.options.length) {
           clearTimeout(pollAutoHideTimer);
           pollAutoHideTimer = null;
+          clearInterval(pollTickInterval);
+          pollTickInterval = null;
           clearTimeout(pollWinnerHideTimer);
           pollWinnerHideTimer = null;
           pollWinnerShowingForKey = "";
+          pollStartMs = 0;
           slots.poll.style.opacity = "0";
           setTimeout(() => {
             if (!lastPollLaunchKey) slots.poll.innerHTML = "";
@@ -617,21 +656,28 @@
         }
         const curKey = String(poll.launch_id || poll.question || "active");
         const isLocked = Boolean(poll.pinned || poll.always_active);
+        const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
         let isNewLaunch = false;
         if (lastPollLaunchKey === null) {
           lastPollLaunchKey = curKey;
           isNewLaunch = false;
+          const lid = Number(poll.launch_id || 0);
+          const ageMs = lid > 1e12 ? Date.now() - lid : Infinity;
+          pollStartMs = ageMs >= 0 && ageMs < autoSec * 1000 ? lid : Date.now();
         } else if (curKey !== lastPollLaunchKey) {
           lastPollLaunchKey = curKey;
           pollWinnerShowingForKey = "";
           clearTimeout(pollWinnerHideTimer);
           pollWinnerHideTimer = null;
           isNewLaunch = true;
+          pollStartMs = Date.now();
           const pollCfg = lastLayout?.elements?.poll || DEFAULT_EL.poll;
           if (pollCfg.visible !== false) {
             playSound(poll.sound_url || "preset:chime");
           }
         }
+        pollDurationSec = autoSec;
+
         // If timer already finished for this poll and not locked, keep showing winner card cleanly
         if (pollWinnerShowingForKey === curKey && !isLocked) {
           return;
@@ -641,20 +687,36 @@
           clearTimeout(pollWinnerHideTimer);
         }
         slots.poll.style.opacity = "1";
-        const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
         if (isLocked) {
           clearTimeout(pollAutoHideTimer);
           pollAutoHideTimer = null;
-        } else if (isNewLaunch || !pollAutoHideTimer) {
-          clearTimeout(pollAutoHideTimer);
-          pollAutoHideTimer = setTimeout(() => {
-            pollAutoHideTimer = null;
-            pollWinnerShowingForKey = curKey;
-            showPollWinnerCard(pollLatestData || poll);
-          }, autoSec * 1000);
+          clearInterval(pollTickInterval);
+          pollTickInterval = null;
+        } else {
+          if (!pollStartMs) pollStartMs = Date.now();
+          const remMs = Math.max(250, autoSec * 1000 - (Date.now() - pollStartMs));
+          if (isNewLaunch || !pollAutoHideTimer) {
+            clearTimeout(pollAutoHideTimer);
+            pollAutoHideTimer = setTimeout(() => {
+              pollAutoHideTimer = null;
+              clearInterval(pollTickInterval);
+              pollTickInterval = null;
+              pollWinnerShowingForKey = curKey;
+              showPollWinnerCard(pollLatestData || poll);
+            }, remMs);
+          }
+          if (!pollTickInterval) {
+            pollTickInterval = setInterval(syncPollTimerBarDom, 100);
+          }
         }
+        const elapsedNow = pollStartMs ? Math.max(0, (Date.now() - pollStartMs) / 1000) : 0;
+        const remNow = Math.max(0, autoSec - elapsedNow);
+        const ratioNow = Math.max(0, Math.min(1, remNow / autoSec));
+        const urgentCls = remNow <= 10 ? " urgent" : "";
         const animStyle = isNewLaunch ? ' style="animation:animPop .42s cubic-bezier(.22,1,.36,1)"' : "";
-        const timerBar = isLocked ? "" : `<div class="ov-poll-timer-track"><div class="ov-poll-timer-fill" style="animation:pollTimerDrain ${autoSec}s linear forwards"></div></div>`;
+        const timerBar = isLocked
+          ? ""
+          : `<div class="ov-poll-timer-row"><div class="ov-poll-timer-track"><div class="ov-poll-timer-fill${urgentCls}" style="transform:scaleX(${ratioNow.toFixed(4)})"></div></div><span class="ov-poll-timer-sec">${Math.ceil(remNow)}s</span></div>`;
         const st = ["bars","versus","pills","minimal"].includes(poll.style) ? poll.style : "bars";
         const total = poll.options.reduce((s, o) => s + Number(o.votes || 0), 0);
         if (st === "versus" && poll.options.length >= 2) {
