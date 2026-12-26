@@ -26,7 +26,7 @@
   let livePoll = {
     active: false,
     question: "¿Qué jugamos hoy?",
-    style: "bars",
+    style: "minimal",
     sound_url: "preset:chime",
     launch_id: 0,
     options: [
@@ -1065,13 +1065,52 @@
     }
   }
 
+  const DEFAULT_EMOJIS = ["🔥", "💀", "😂", "❤️", "👑", "⚡"];
+
+  function normalizeStyleClient(s) {
+    return ["minimal", "versus", "emojis", "likes", "race"].includes(s) ? s : "minimal";
+  }
+
+  function syncPollStyleHint() {
+    const st = normalizeStyleClient(document.getElementById("lp-style")?.value);
+    const hint = document.getElementById("lp-style-hint");
+    const lbl = document.getElementById("lp-options-label");
+    const ta = document.getElementById("lp-options");
+    if (st === "emojis") {
+      if (hint) hint.innerHTML = "😍 El chat vota enviando el <strong>emoji</strong> de su tarjeta (ej. <code>🔥</code>, <code>💀</code>, <code>😂</code>).";
+      if (lbl) lbl.textContent = "Tarjetas con Emoji (si no pones emoji se asigna solo)";
+      if (ta) ta.placeholder = "🔥 Épico\n💀 F en el chat\n😂 Me muero";
+    } else if (st === "likes") {
+      if (hint) hint.innerHTML = "❤️ Pon <strong>1 número</strong> (ej. <code>300</code>) para Reto de Likes, o <strong>2 opciones</strong> para ❤️ Tap Likes vs 💬 Escribir 2.";
+      if (lbl) lbl.textContent = "Meta de Likes (1 línea con número) o 2 opciones (Likes vs Chat)";
+      if (ta) ta.placeholder = "300";
+    } else if (st === "race") {
+      if (hint) hint.innerHTML = "🏁 Cada voto con <code>1</code>, <code>2</code>, <code>3</code> o nombre hace avanzar al corredor hacia la meta.";
+      if (lbl) lbl.textContent = "Corredores (uno por línea — máx. 6)";
+      if (ta) ta.placeholder = "🏎️ Rojo\n🚀 Azul\n⚡ Verde";
+    } else if (st === "versus") {
+      if (hint) hint.innerHTML = "⚔️ Duelo 1 contra 1: el chat vota con <code>1</code> o <code>2</code> (o el nombre).";
+      if (lbl) lbl.textContent = "2 Opciones enfrentadas";
+      if (ta) ta.placeholder = "Sobrevivo\nMuero";
+    } else {
+      if (hint) hint.innerHTML = "🖤 Lista limpia: el chat vota con <code>1</code>, <code>2</code>, <code>!1</code> o el texto.";
+      if (lbl) lbl.textContent = "Opciones (una por línea — máx. 6)";
+      if (ta) ta.placeholder = "Minecraft\nRoblox";
+    }
+  }
+
   function populateLivePollForm() {
     document.getElementById("lp-question").value = livePoll.question || "";
-    document.getElementById("lp-style").value = livePoll.style || "bars";
-    document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
+    document.getElementById("lp-style").value = normalizeStyleClient(livePoll.style);
+    if (livePoll.style === "likes" && Number(livePoll.like_target) > 0 && (livePoll.options || []).length === 1) {
+      document.getElementById("lp-options").value = String(livePoll.like_target);
+    } else {
+      document.getElementById("lp-options").value = (livePoll.options || []).map((o) => o.label).join("\n");
+    }
     const durEl = document.getElementById("lp-duration");
     if (durEl) durEl.value = Math.max(10, Math.min(300, Number(livePoll.duration || 60)));
     setPollModePinned(Boolean(livePoll.pinned || livePoll.always_active));
+    syncPollStyleHint();
     syncPollSoundUi(livePoll.sound_url || "preset:chime");
     renderLivePollVotesOnly();
   }
@@ -1098,23 +1137,43 @@
     if (hideQuick) hideQuick.hidden = !livePoll.active;
 
     const opts = livePoll.options || [];
-    const total = opts.reduce((s, o) => s + Number(o.votes || 0), 0);
+    const isLikesGoal = livePoll.style === "likes" && Number(livePoll.like_target) > 0 && opts.length === 1;
+    const total = isLikesGoal
+      ? Math.max(1, Number(livePoll.like_target || 100))
+      : opts.reduce((s, o) => s + Number(o.votes || 0), 0);
     const preview = document.getElementById("lp-votes-preview");
     preview.innerHTML = opts
-      .map((o) => {
+      .map((o, idx) => {
         const votes = Number(o.votes || 0);
-        const pct = total > 0 ? Math.round((votes / total) * 100) : 0;
+        const pct = total > 0 ? Math.min(100, Math.round((votes / total) * 100)) : 0;
+        const badge = isLikesGoal ? "❤️ Meta" : (o.emoji || o.cmd || `!${idx + 1}`);
+        const simBtn = isLikesGoal || (livePoll.style === "likes" && idx === 0)
+          ? `<button type="button" class="st-btn-mini" data-lp-like="${isLikesGoal ? 25 : 1}">${isLikesGoal ? "+25 ❤️" : "+1 ❤️"}</button>`
+          : `<button type="button" class="st-btn-mini" data-lp-vote="${esc(o.emoji || o.cmd)}">+1</button>`;
         return `
           <div class="st-poll-bar-row">
             <div class="st-poll-bar-fill" style="width:${pct}%"></div>
-            <span><strong>${esc(o.cmd)}</strong> ${esc(o.label)}</span>
+            <span><strong>${esc(badge)}</strong> ${esc(isLikesGoal ? `${votes} / ${total} Likes` : o.label)}</span>
             <div style="display:flex;align-items:center;gap:.45rem">
               <span><strong>${votes}</strong> (${pct}%)</span>
-              <button type="button" class="st-btn-mini" data-lp-vote="${esc(o.cmd)}">+1</button>
+              ${simBtn}
             </div>
           </div>`;
       })
       .join("");
+
+    preview.querySelectorAll("[data-lp-like]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!livePoll.active) await saveLivePoll(true, false);
+        const amt = Number(b.dataset.lpLike || 1);
+        const d = await api("/api/stream/likes", "POST", { likes: amt, bursts: 1, user: "TestLikes" });
+        if (d.ok && d.live_poll) {
+          livePoll = d.live_poll;
+          renderLivePollVotesOnly();
+          toast(`+${amt} ❤️ sumados`);
+        }
+      })
+    );
 
     preview.querySelectorAll("[data-lp-vote]").forEach((b) =>
       b.addEventListener("click", async () => {
@@ -1138,12 +1197,22 @@
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 6);
+    const chosenStyle = normalizeStyleClient(document.getElementById("lp-style").value);
     const prevMap = new Map((livePoll.options || []).map((o) => [o.label.toLowerCase(), o.votes || 0]));
-    const options = (lines.length ? lines : ["Minecraft", "Roblox"]).map((lbl, i) => ({
-      cmd: `!${i + 1}`,
-      label: lbl,
-      votes: resetVotes ? 0 : prevMap.get(lbl.toLowerCase()) || 0,
-    }));
+    let likeTarget = 0;
+    let options = [];
+    if (chosenStyle === "likes" && lines.length === 1 && /^\d+$/.test(lines[0].replace(/[^\d]/g, ""))) {
+      likeTarget = Math.max(10, Math.min(1000000, Number(lines[0].replace(/[^\d]/g, "")) || 300));
+      options = [{ cmd: "❤️", emoji: "❤️", label: `Meta ${likeTarget} Likes`, votes: resetVotes ? 0 : (livePoll.options?.[0]?.votes || 0) }];
+    } else {
+      const defLines = chosenStyle === "likes" ? ["Tap Likes", "Comentar 2"] : chosenStyle === "emojis" ? ["🔥 Épico", "💀 F", "😂 Risa"] : chosenStyle === "race" ? ["🏎️ Rojo", "🚀 Azul", "⚡ Verde"] : ["Minecraft", "Roblox"];
+      options = (lines.length ? lines : defLines).map((lbl, i) => ({
+        cmd: `!${i + 1}`,
+        emoji: chosenStyle === "emojis" ? DEFAULT_EMOJIS[i % DEFAULT_EMOJIS.length] : "",
+        label: lbl,
+        votes: resetVotes ? 0 : prevMap.get(lbl.toLowerCase()) || 0,
+      }));
+    }
     const nextActive = typeof overrideActive === "boolean" ? overrideActive : livePoll.active;
     const soundUrl = getSelectedPollSound();
     const pinned = Boolean(pollModePinned);
@@ -1151,7 +1220,8 @@
     const payload = {
       active: nextActive,
       question: document.getElementById("lp-question").value.trim() || "¿Qué jugamos hoy?",
-      style: document.getElementById("lp-style").value,
+      style: chosenStyle,
+      like_target: likeTarget,
       sound_url: soundUrl,
       pinned,
       always_active: false,
@@ -1220,6 +1290,7 @@
 
   document.getElementById("vc-hide-poll-btn").addEventListener("click", () => saveLivePoll(false, false));
 
+  document.getElementById("lp-style")?.addEventListener("change", syncPollStyleHint);
   document.getElementById("lp-mode-timer")?.addEventListener("click", () => setPollModePinned(false));
   document.getElementById("lp-mode-pin")?.addEventListener("click", () => setPollModePinned(true));
   document.querySelectorAll("[data-lp-dur]").forEach((b) =>

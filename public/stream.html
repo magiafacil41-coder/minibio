@@ -305,8 +305,8 @@
           <section class="st-card">
             <div class="st-card-head st-wrap">
               <div>
-                <h2>📊 Encuesta en vivo por Chat</h2>
-                <p class="st-hint">El chat vota con <code>!1</code>, <code>!2</code>, <code>1</code>, <code>2</code> o el texto de la opción.</p>
+                <h2>📊 Encuesta en vivo</h2>
+                <p class="st-hint" id="lp-style-hint">El chat vota con <code>1</code>, <code>2</code> o el texto de la opción.</p>
               </div>
               <span id="lp-status-pill" class="st-pill">Oculta</span>
             </div>
@@ -317,18 +317,19 @@
                 <input id="lp-question" maxlength="80" placeholder="¿Qué jugamos hoy?" />
               </div>
               <div class="st-field">
-                <label>Diseño en pantalla</label>
+                <label>Tipo de encuesta</label>
                 <select id="lp-style" class="st-select">
-                  <option value="bars">📊 Barras</option>
+                  <option value="minimal">🖤 Minimal (Lista)</option>
                   <option value="versus">⚔️ Versus 1v1</option>
-                  <option value="pills">💊 Píldoras</option>
-                  <option value="minimal">🖤 Minimal</option>
+                  <option value="emojis">😍 Por Emojis</option>
+                  <option value="likes">❤️ Por Likes</option>
+                  <option value="race">🏁 Carrera en vivo</option>
                 </select>
               </div>
             </div>
 
             <div class="st-field">
-              <label>Opciones (una por línea — máx. 6)</label>
+              <label id="lp-options-label">Opciones (una por línea — máx. 6)</label>
               <textarea id="lp-options" rows="4" placeholder="Minecraft&#10;Roblox"></textarea>
             </div>
 
@@ -395,7 +396,7 @@
             <div class="st-card-head st-wrap">
               <div>
                 <h2>🛡️ Usuarios Autorizados para Crear Encuestas</h2>
-                <p class="st-hint">Formato rápido: <code>!encuesta ¿Qué animal es mejor? vaca:lobo:venado:aguila 40s en pildora</code></p>
+                <p class="st-hint">Ejemplos: <code>!encuesta ¿Qué jugamos? roblox:minecraft 40s en versus</code> · <code>!encuesta ¿Reacción? 🔥 Epico:💀 F:😂 Risa 45s en emojis</code> · <code>!encuesta ¿Abro cofre? 300 45s en likes</code> · <code>!encuesta ¿Quién gana? Rojo:Azul:Verde 45s en carrera</code></p>
               </div>
               <span id="cu-count-pill" class="st-pill">0 autorizados</span>
             </div>
