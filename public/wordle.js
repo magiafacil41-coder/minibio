@@ -190,17 +190,25 @@
     return { played: 0, wins: 0, streak: 0, best: 0 };
   }
 
+  const THEMES = [
+    { id: "color", icon: "🌈", label: "Colorido" },
+    { id: "dark", icon: "🌙", label: "Oscuro" },
+    { id: "light", icon: "☀️", label: "Claro" },
+  ];
+
   function loadStore() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+      const validTheme = THEMES.some((t) => t.id === raw.theme) ? raw.theme : "color";
       return {
         length: raw.length === 4 ? 4 : 5,
         sound: raw.sound !== false,
+        theme: validTheme,
         stats: { ...defaultStats(), ...(raw.stats || {}) },
         games: raw.games || {},
       };
     } catch {
-      return { length: 5, sound: true, stats: defaultStats(), games: {} };
+      return { length: 5, sound: true, theme: "color", stats: defaultStats(), games: {} };
     }
   }
 
@@ -230,6 +238,7 @@
   const dictBadge = document.getElementById("dict-badge");
   const streakPill = document.getElementById("streak-pill");
   const streakCount = document.getElementById("streak-count");
+  const btnTheme = document.getElementById("btn-theme");
   const btnSound = document.getElementById("btn-sound");
   const btnHint = document.getElementById("btn-hint");
   const hintLeftEl = document.getElementById("hint-left");
@@ -253,7 +262,22 @@
   const btnShare = document.getElementById("btn-share");
   const btnPlayAgain = document.getElementById("btn-play-again");
 
-  // Modo overlay transparente (?overlay=1)
+  function applyTheme(themeId) {
+    const t = THEMES.find((x) => x.id === themeId) || THEMES[0];
+    document.body.dataset.theme = t.id;
+    store.theme = t.id;
+    if (btnTheme) {
+      btnTheme.textContent = t.icon;
+      btnTheme.title = `Tema: ${t.label}`;
+      btnTheme.setAttribute("aria-label", `Tema: ${t.label}`);
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", t.id === "light" ? "#f8fafc" : t.id === "dark" ? "#121213" : "#0b0f1a");
+    }
+  }
+
+  applyTheme(store.theme);
   if (new URLSearchParams(window.location.search).get("overlay") === "1") {
     document.body.classList.add("overlay-mode");
   }
@@ -422,12 +446,12 @@
   async function ensureDict(len) {
     if (dicts[len]) return dicts[len];
     dictBadge.textContent = `Cargando diccionario (${len} letras)…`;
-    const res = await fetch(`/data/es_${len}.json?v=1`, { cache: "force-cache" });
+    const res = await fetch(`/data/es_${len}.json?v=2`, { cache: "no-cache" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const validSet = new Set(data.words || []);
     const answers = (data.answers && data.answers.length ? data.answers : data.words) || [];
-    dicts[len] = { validSet, answers, count: data.count || validSet.size };
+    dicts[len] = { validSet, answers, count: data.count || validSet.size, answerCount: answers.length };
     return dicts[len];
   }
 
@@ -444,10 +468,10 @@
     state.isAnimating = false;
     closeModal();
     const d = await ensureDict(targetLen);
-    dictBadge.textContent = `${d.count.toLocaleString("es")} palabras en español`;
+    dictBadge.textContent = `${d.answerCount.toLocaleString("es")} comunes · ${d.count.toLocaleString("es")} válidas`;
 
     const saved = !forceNew && store.games[String(targetLen)];
-    if (saved && saved.answer && saved.answer.length === targetLen && saved.status === "playing") {
+    if (saved && saved.answer && saved.answer.length === targetLen && saved.status === "playing" && d.answers.includes(saved.answer)) {
       state = {
         length: targetLen,
         answer: saved.answer,
@@ -761,6 +785,15 @@
   btnPlayAgain.addEventListener("click", () => loadMode(state.length, true));
   modalClose.addEventListener("click", closeModal);
   modalEl.addEventListener("click", (e) => { if (e.target === modalEl) closeModal(); });
+
+  btnTheme.addEventListener("click", () => {
+    const idx = THEMES.findIndex((t) => t.id === store.theme);
+    const next = THEMES[(idx + 1) % THEMES.length];
+    applyTheme(next.id);
+    saveStore();
+    SoundFX.tap();
+    showToast(`${next.icon} Tema ${next.label}`);
+  });
 
   btnSound.addEventListener("click", () => {
     SoundFX.setEnabled(!SoundFX.isEnabled());

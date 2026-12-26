@@ -18,7 +18,126 @@
   --accent: #6366f1;
   --accent-2: #22d3ee;
   --danger: #ef4444;
+  --tile-bg: rgba(15, 23, 42, 0.72);
+  --tile-filled-bg: rgba(30, 41, 59, 0.9);
+  --tile-border: rgba(148, 163, 184, 0.24);
+  --tile-filled-border: rgba(129, 140, 248, 0.75);
+  --modal-bg: linear-gradient(160deg, rgba(17, 24, 39, 0.98), rgba(15, 23, 42, 0.98));
+  --stat-bg: rgba(30, 41, 59, 0.6);
+  --share-bg: rgba(2, 6, 23, 0.55);
+  --key-absent-bg: #0f172a;
+  --key-absent-text: #64748b;
+  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
+
+/* Tema Oscuro clásico (minimalista, sin brillos) */
+body[data-theme="dark"] {
+  --bg: #121213;
+  --bg-glow-1: transparent;
+  --bg-glow-2: transparent;
+  --surface: #1e1e20;
+  --surface-strong: #1e1e20;
+  --border: #3a3a3c;
+  --border-active: #818384;
+  --text: #f8fafc;
+  --muted: #a1a1aa;
+  --correct: #538d4e;
+  --correct-glow: transparent;
+  --present: #b59f3b;
+  --present-glow: transparent;
+  --absent: #3a3a3c;
+  --key-bg: #818384;
+  --tile-bg: #121213;
+  --tile-filled-bg: #1a1a1c;
+  --tile-border: #3a3a3c;
+  --tile-filled-border: #818384;
+  --modal-bg: #18181b;
+  --stat-bg: #27272a;
+  --share-bg: #09090b;
+  --key-absent-bg: #3a3a3c;
+  --key-absent-text: #e4e4e7;
+  --key-shadow: none;
+}
+
+body[data-theme="dark"] .logo-text {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #f8fafc;
+}
+body[data-theme="dark"] .logo-text span {
+  background: #27272a;
+  border-color: #3f3f46;
+  color: #d4d4d8;
+  -webkit-text-fill-color: #d4d4d8;
+}
+body[data-theme="dark"] .seg-btn.active {
+  background: #538d4e;
+  box-shadow: none;
+}
+body[data-theme="dark"] .key.enter-key { background: #538d4e; }
+body[data-theme="dark"] .tile.correct { background: #538d4e; border-color: #538d4e; box-shadow: none; color: #fff; }
+body[data-theme="dark"] .tile.present { background: #b59f3b; border-color: #b59f3b; box-shadow: none; color: #fff; }
+body[data-theme="dark"] .tile.absent { background: #3a3a3c; border-color: #3a3a3c; color: #fff; }
+body[data-theme="dark"] .btn-primary { background: #538d4e; box-shadow: none; }
+body[data-theme="dark"] .streak-pill { background: #27272a; border-color: #52525b; color: #fbbf24; }
+
+/* Tema Claro clásico */
+body[data-theme="light"] {
+  --bg: #f8fafc;
+  --bg-glow-1: transparent;
+  --bg-glow-2: transparent;
+  --surface: #ffffff;
+  --surface-strong: #ffffff;
+  --border: #cbd5e1;
+  --border-active: #64748b;
+  --text: #0f172a;
+  --muted: #475569;
+  --correct: #16a34a;
+  --correct-glow: transparent;
+  --present: #eab308;
+  --present-glow: transparent;
+  --absent: #64748b;
+  --key-bg: #e2e8f0;
+  --tile-bg: #ffffff;
+  --tile-filled-bg: #f1f5f9;
+  --tile-border: #cbd5e1;
+  --tile-filled-border: #475569;
+  --modal-bg: #ffffff;
+  --stat-bg: #f1f5f9;
+  --share-bg: #f1f5f9;
+  --key-absent-bg: #64748b;
+  --key-absent-text: #ffffff;
+  --key-shadow: 0 1px 0 rgba(15, 23, 42, 0.14);
+}
+
+body[data-theme="light"] .logo-text {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #0f172a;
+}
+body[data-theme="light"] .logo-text span {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  -webkit-text-fill-color: #0f172a;
+}
+body[data-theme="light"] .back-btn span { color: #334155; }
+body[data-theme="light"] .icon-btn:hover { background: #e2e8f0; }
+body[data-theme="light"] .seg-btn.active { background: #16a34a; box-shadow: none; color: #fff; }
+body[data-theme="light"] .key.enter-key { background: #0f172a; color: #fff; }
+body[data-theme="light"] .tile.correct { background: #16a34a; border-color: #16a34a; box-shadow: none; color: #fff; }
+body[data-theme="light"] .tile.present { background: #eab308; border-color: #eab308; box-shadow: none; color: #fff; }
+body[data-theme="light"] .tile.absent { background: #64748b; border-color: #64748b; color: #fff; }
+body[data-theme="light"] .btn-primary { background: #16a34a; box-shadow: none; color: #fff; }
+body[data-theme="light"] .btn-secondary { background: #e2e8f0; color: #0f172a; border-color: #cbd5e1; }
+body[data-theme="light"] .modal-close { background: #f1f5f9; color: #334155; }
+body[data-theme="light"] .streak-pill { background: #ffedd5; border-color: #fdba74; color: #c2410c; }
+body[data-theme="light"] .reveal-word-box { background: #fee2e2; border-color: #fca5a5; }
+body[data-theme="light"] .reveal-label { color: #b91c1c; }
+body[data-theme="light"] .reveal-word { color: #7f1d1d; }
+body[data-theme="light"] .modal { background: rgba(15, 23, 42, 0.35); }
 
 * {
   box-sizing: border-box;
@@ -335,16 +454,16 @@ body.overlay-mode .board-wrap {
   font-weight: 900;
   text-transform: uppercase;
   border-radius: clamp(8px, 1.8vmin, 12px);
-  border: 2px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.72);
+  border: 2px solid var(--tile-border);
+  background: var(--tile-bg);
   color: var(--text);
   transform-style: preserve-3d;
   transition: border-color 0.14s ease, box-shadow 0.2s ease, background 0.15s ease;
 }
 
 .tile.filled {
-  border-color: rgba(129, 140, 248, 0.75);
-  background: rgba(30, 41, 59, 0.9);
+  border-color: var(--tile-filled-border);
+  background: var(--tile-filled-bg);
   animation: tilePop 0.12s cubic-bezier(0.22, 1.5, 0.36, 1);
 }
 
@@ -436,7 +555,7 @@ body.overlay-mode .board-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: var(--key-shadow);
   transition: transform 0.08s ease, background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
@@ -468,8 +587,8 @@ body.overlay-mode .board-wrap {
 }
 
 .key.absent {
-  background: #0f172a;
-  color: #64748b;
+  background: var(--key-absent-bg);
+  color: var(--key-absent-text);
   box-shadow: none;
 }
 
@@ -492,7 +611,7 @@ body.overlay-mode .board-wrap {
 .modal-card {
   position: relative;
   width: min(100%, 360px);
-  background: linear-gradient(160deg, rgba(17, 24, 39, 0.98), rgba(15, 23, 42, 0.98));
+  background: var(--modal-bg);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 1.25rem;
   padding: 1.35rem 1.15rem 1.15rem;
@@ -556,7 +675,7 @@ body.overlay-mode .board-wrap {
 }
 
 .stat-box {
-  background: rgba(30, 41, 59, 0.6);
+  background: var(--stat-bg);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 0.55rem 0.2rem;
@@ -573,7 +692,7 @@ body.overlay-mode .board-wrap {
   font-family: ui-monospace, monospace;
   font-size: 1.05rem;
   line-height: 1.25;
-  background: rgba(2, 6, 23, 0.55);
+  background: var(--share-bg);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 0.6rem;
