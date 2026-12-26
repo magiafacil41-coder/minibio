@@ -332,6 +332,25 @@
               <textarea id="lp-options" rows="4" placeholder="Minecraft&#10;Roblox"></textarea>
             </div>
 
+            <div class="st-audio-box" style="margin-bottom:.65rem">
+              <div class="st-row" style="align-items:center;flex-wrap:wrap;gap:.55rem">
+                <label class="st-chk-pill"><input id="lp-always-active" type="checkbox" /> ♾️ Siempre activo</label>
+                <label class="st-chk-pill"><input id="lp-pinned" type="checkbox" /> 📌 Fijar en pantalla</label>
+                <div class="st-field" id="lp-duration-wrap" style="max-width:140px;margin:0">
+                  <label>⏱️ Duración (seg)</label>
+                  <input id="lp-duration" type="number" min="10" max="300" value="60" />
+                </div>
+              </div>
+              <div class="st-btn-row" id="lp-dur-presets" style="margin-top:.45rem">
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="20">20s</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="45">45s</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="60">60s</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="90">90s</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-lp-dur="120">120s</button>
+              </div>
+              <p class="st-hint" id="lp-timer-hint" style="margin:.35rem 0 0">Cuando <strong>Fijar</strong> está apagado, la encuesta dura ese tiempo, muestra el ganador animado y se oculta sola.</p>
+            </div>
+
             <div class="st-audio-box">
               <div class="st-row" style="align-items:flex-end">
                 <div class="st-field">

@@ -171,6 +171,40 @@
     .ov-poll.pstyle-pills { background: transparent; border: none; box-shadow: none; padding: 0; }
     .ov-poll.pstyle-pills .ov-poll-opt { border-radius: 999px; background: rgba(10,11,20,0.88); border: 1.5px solid rgba(255,255,255,0.28); }
     .ov-poll.pstyle-minimal { background: rgba(0,0,0,0.58); border: none; border-radius: 10px; }
+    .ov-poll-timer-track { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 0.25rem; }
+    .ov-poll-timer-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899); transform-origin: left center; }
+    @keyframes pollTimerDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+    @keyframes pollExitOut {
+      0% { opacity: 1; transform: scale(1) translateY(0); }
+      100% { opacity: 0; transform: scale(0.88) translateY(-12px); }
+    }
+    @keyframes winnerPopIn {
+      0% { opacity: 0; transform: scale(0.72) translateY(18px); }
+      60% { opacity: 1; transform: scale(1.06) translateY(-4px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes winnerGlow {
+      0%, 100% { box-shadow: 0 0 24px rgba(250,204,21,0.45), 0 14px 36px rgba(0,0,0,0.55); }
+      50% { box-shadow: 0 0 42px rgba(250,204,21,0.82), 0 14px 36px rgba(0,0,0,0.65); }
+    }
+    .ov-poll-exit { animation: pollExitOut 0.42s cubic-bezier(.4,0,.2,1) forwards !important; }
+    .ov-poll-winner {
+      width: 390px; max-width: 92vw; padding: 1.05rem 1.25rem; border-radius: 18px; text-align: center;
+      background: linear-gradient(155deg, rgba(24,18,43,0.95), rgba(10,11,20,0.96));
+      border: 2px solid rgba(250,204,21,0.85);
+      animation: winnerPopIn 0.55s cubic-bezier(.22,1.35,.36,1) forwards, winnerGlow 1.6s ease-in-out infinite;
+      display: flex; flex-direction: column; gap: 0.3rem;
+    }
+    .ov-poll-winner .win-badge {
+      font-size: 0.78rem; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase;
+      color: #fde047; text-shadow: 0 2px 10px rgba(250,204,21,0.5);
+    }
+    .ov-poll-winner .win-label {
+      font-size: 1.55rem; font-weight: 900; color: #fff; line-height: 1.15;
+    }
+    .ov-poll-winner .win-sub {
+      font-size: 0.88rem; font-weight: 700; color: #67e8f9;
+    }
 
     .ov-confetti-dot {
       position: fixed; width: 9px; height: 9px; border-radius: 2px; pointer-events: none; z-index: 50;
@@ -224,6 +258,9 @@
       let lastSpinId = -1;
       let lastPollLaunchKey = null;
       let pollAutoHideTimer = null;
+      let pollWinnerHideTimer = null;
+      let pollLatestData = null;
+      let pollWinnerShowingForKey = "";
       let wheelAngle = 0;
       let wheelHideTimer = null;
       let lastLayout = { elements: {} };
@@ -510,9 +547,67 @@
         }, 4250);
       }
 
+      function showPollWinnerCard(pollData) {
+        const opts = Array.isArray(pollData?.options) ? pollData.options : [];
+        const total = opts.reduce((s, o) => s + Number(o.votes || 0), 0);
+        const maxVotes = opts.reduce((m, o) => Math.max(m, Number(o.votes || 0)), 0);
+        const leaders = opts.filter((o) => Number(o.votes || 0) === maxVotes && maxVotes > 0);
+        let badge = "🏆 RESULTADO";
+        let label = "Sin votos";
+        let sub = "Tiempo agotado";
+        if (leaders.length === 1) {
+          const w = leaders[0];
+          const pct = total > 0 ? Math.round((Number(w.votes || 0) / total) * 100) : 0;
+          badge = "🏆 GANADOR";
+          label = w.label || w.cmd;
+          sub = `${Number(w.votes || 0)} votos · ${pct}%`;
+          playSound("preset:victory");
+        } else if (leaders.length > 1) {
+          badge = "🤝 ¡EMPATE!";
+          label = leaders.map((o) => o.label).join(" vs ");
+          sub = `${maxVotes} votos cada una`;
+          playSound("preset:chime");
+        } else {
+          badge = "⏱️ TIEMPO AGOTADO";
+          label = "Sin votos esta ronda";
+          sub = pollData?.question || "";
+        }
+        const curCard = slots.poll.querySelector(".ov-poll");
+        if (curCard) curCard.classList.add("ov-poll-exit");
+        setTimeout(() => {
+          slots.poll.style.opacity = "1";
+          slots.poll.innerHTML = `<div class="ov-poll-winner"><div class="win-badge">${esc(badge)}</div><div class="win-label">${esc(label)}</div><div class="win-sub">${esc(sub)}</div></div>`;
+          if (leaders.length === 1) {
+            const rect = slots.poll.getBoundingClientRect();
+            const colors = ["#fde047", "#22c55e", "#06b6d4", "#a855f7", "#ec4899"];
+            for (let i = 0; i < 18; i++) {
+              const dot = document.createElement("div");
+              dot.className = "ov-confetti-dot";
+              dot.style.left = `${rect.left + rect.width * (0.15 + Math.random() * 0.7)}px`;
+              dot.style.top = `${rect.top + 10}px`;
+              dot.style.background = colors[i % colors.length];
+              document.body.appendChild(dot);
+              setTimeout(() => dot.remove(), 1900);
+            }
+          }
+          clearTimeout(pollWinnerHideTimer);
+          pollWinnerHideTimer = setTimeout(() => {
+            slots.poll.style.opacity = "0";
+            setTimeout(() => {
+              if (pollWinnerShowingForKey) slots.poll.innerHTML = "";
+            }, 460);
+          }, 6000);
+        }, curCard ? 430 : 0);
+      }
+
       function renderLivePoll(poll) {
+        pollLatestData = poll || null;
         if (!poll || !poll.active || !Array.isArray(poll.options) || !poll.options.length) {
           clearTimeout(pollAutoHideTimer);
+          pollAutoHideTimer = null;
+          clearTimeout(pollWinnerHideTimer);
+          pollWinnerHideTimer = null;
+          pollWinnerShowingForKey = "";
           slots.poll.style.opacity = "0";
           setTimeout(() => {
             if (!lastPollLaunchKey) slots.poll.innerHTML = "";
@@ -521,31 +616,45 @@
           return;
         }
         const curKey = String(poll.launch_id || poll.question || "active");
+        const isLocked = Boolean(poll.pinned || poll.always_active);
         let isNewLaunch = false;
         if (lastPollLaunchKey === null) {
           lastPollLaunchKey = curKey;
+          isNewLaunch = false;
         } else if (curKey !== lastPollLaunchKey) {
           lastPollLaunchKey = curKey;
+          pollWinnerShowingForKey = "";
+          clearTimeout(pollWinnerHideTimer);
+          pollWinnerHideTimer = null;
           isNewLaunch = true;
           const pollCfg = lastLayout?.elements?.poll || DEFAULT_EL.poll;
           if (pollCfg.visible !== false) {
             playSound(poll.sound_url || "preset:chime");
           }
         }
+        // If timer already finished for this poll and not locked, keep showing winner card cleanly
+        if (pollWinnerShowingForKey === curKey && !isLocked) {
+          return;
+        }
+        if (isLocked && pollWinnerShowingForKey === curKey) {
+          pollWinnerShowingForKey = "";
+          clearTimeout(pollWinnerHideTimer);
+        }
         slots.poll.style.opacity = "1";
-        if (isNewLaunch || !pollAutoHideTimer) {
+        const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
+        if (isLocked) {
           clearTimeout(pollAutoHideTimer);
-          const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
+          pollAutoHideTimer = null;
+        } else if (isNewLaunch || !pollAutoHideTimer) {
+          clearTimeout(pollAutoHideTimer);
           pollAutoHideTimer = setTimeout(() => {
-            slots.poll.style.opacity = "0";
-            setTimeout(() => {
-              slots.poll.innerHTML = "";
-            }, 460);
+            pollAutoHideTimer = null;
+            pollWinnerShowingForKey = curKey;
+            showPollWinnerCard(pollLatestData || poll);
           }, autoSec * 1000);
         }
         const animStyle = isNewLaunch ? ' style="animation:animPop .42s cubic-bezier(.22,1,.36,1)"' : "";
-        const autoSec = Math.max(10, Math.min(300, Number(poll.duration || 60)));
-        const timerBar = `<div class="ov-poll-timer-track"><div class="ov-poll-timer-fill" style="animation:pollTimerDrain ${autoSec}s linear forwards"></div></div>`;
+        const timerBar = isLocked ? "" : `<div class="ov-poll-timer-track"><div class="ov-poll-timer-fill" style="animation:pollTimerDrain ${autoSec}s linear forwards"></div></div>`;
         const st = ["bars","versus","pills","minimal"].includes(poll.style) ? poll.style : "bars";
         const total = poll.options.reduce((s, o) => s + Number(o.votes || 0), 0);
         if (st === "versus" && poll.options.length >= 2) {
