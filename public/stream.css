@@ -301,27 +301,27 @@
   z-index: 25;
 }
 
-/* Draggable Layer Chips (Proportional to real OBS / TikTok LIVE Studio size) */
+/* Draggable Layer Chips (1:1 proportional to 1080x1920 on 232px stage = 0.215x) */
 .st-draggable {
   position: absolute;
   transform-origin: center center;
-  padding: 0.36rem 0.68rem;
-  border-radius: 10px;
-  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  padding: 0.18rem 0.38rem;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
   cursor: grab;
   white-space: nowrap;
-  font-size: 0.66rem;
+  font-size: 0.56rem;
   font-weight: 800;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.52);
   z-index: 10;
   transition: box-shadow 0.15s ease, opacity 0.15s ease;
   text-align: center;
 }
-.st-draggable[data-el="poll"] { min-width: 112px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
-.st-draggable[data-el="alerts"] { min-width: 108px; min-height: 36px; display: flex; align-items: center; justify-content: center; }
-.st-draggable[data-el="goal"] { min-width: 120px; min-height: 28px; display: flex; align-items: center; justify-content: center; }
-.st-draggable[data-el="wheel"] { width: 64px; height: 64px; border-radius: 999px; display: flex; align-items: center; justify-content: center; white-space: normal; line-height: 1.1; }
-.st-draggable[data-el="counter"] { min-width: 68px; min-height: 34px; display: flex; align-items: center; justify-content: center; }
+.st-draggable[data-el="poll"] { min-width: 68px; min-height: 28px; display: flex; align-items: center; justify-content: center; }
+.st-draggable[data-el="alerts"] { min-width: 68px; min-height: 22px; display: flex; align-items: center; justify-content: center; }
+.st-draggable[data-el="goal"] { min-width: 80px; min-height: 16px; display: flex; align-items: center; justify-content: center; }
+.st-draggable[data-el="wheel"] { width: 50px; height: 50px; border-radius: 999px; display: flex; align-items: center; justify-content: center; white-space: normal; line-height: 1.05; font-size: 0.52rem; }
+.st-draggable[data-el="counter"] { min-width: 38px; min-height: 20px; display: flex; align-items: center; justify-content: center; }
 .st-draggable:active { cursor: grabbing; }
 .st-draggable[data-el="alerts"] { background: rgba(168, 85, 247, 0.88); }
 .st-draggable[data-el="goal"] { background: rgba(16, 185, 129, 0.88); }
